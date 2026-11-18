@@ -1,0 +1,520 @@
+{
+ "model_version": "dt-v1",
+ "algorithm": "CART Decision Tree (Gini), scikit-learn",
+ "max_depth": 5,
+ "min_samples_leaf": 90,
+ "land_value_per_acre": 600000,
+ "bands": {
+  "High": 55,
+  "Medium": 30
+ },
+ "features": [
+  {
+   "key": "total_land_acres",
+   "label": "Total land",
+   "unit": "acres"
+  },
+  {
+   "key": "owned_land_acres",
+   "label": "Owned land",
+   "unit": "acres"
+  },
+  {
+   "key": "irrigated_share",
+   "label": "Irrigated share of land",
+   "unit": "pct"
+  },
+  {
+   "key": "livestock_value",
+   "label": "Livestock value",
+   "unit": "inr"
+  },
+  {
+   "key": "annual_income",
+   "label": "Annual income",
+   "unit": "inr"
+  },
+  {
+   "key": "existing_outstanding",
+   "label": "Existing loan outstanding",
+   "unit": "inr"
+  },
+  {
+   "key": "max_overdue_months",
+   "label": "Longest overdue on existing loans",
+   "unit": "months"
+  },
+  {
+   "key": "loan_to_income",
+   "label": "Loan amount / income",
+   "unit": "x"
+  },
+  {
+   "key": "debt_to_income",
+   "label": "Existing debt / income",
+   "unit": "x"
+  },
+  {
+   "key": "collateral_cover",
+   "label": "Collateral cover (assets / loan)",
+   "unit": "x"
+  },
+  {
+   "key": "family_size",
+   "label": "Family size",
+   "unit": "people"
+  }
+ ],
+ "feature_importance": {
+  "total_land_acres": 0.0,
+  "owned_land_acres": 0.0,
+  "irrigated_share": 0.0059,
+  "livestock_value": 0.0079,
+  "annual_income": 0.004,
+  "existing_outstanding": 0.0,
+  "max_overdue_months": 0.1268,
+  "loan_to_income": 0.2843,
+  "debt_to_income": 0.0033,
+  "collateral_cover": 0.5678,
+  "family_size": 0.0
+ },
+ "metrics": {
+  "train_rows": 6000,
+  "test_rows": 2000,
+  "accuracy": 0.8555,
+  "roc_auc": 0.9103,
+  "default_rate": 0.2943
+ },
+ "nodes": [
+  {
+   "id": 0,
+   "feature": 9,
+   "threshold": 2.6713,
+   "left": 1,
+   "right": 22,
+   "samples": 6000,
+   "p_default": 0.2942,
+   "gini": 0.4153
+  },
+  {
+   "id": 1,
+   "feature": 7,
+   "threshold": 1.2144,
+   "left": 2,
+   "right": 11,
+   "samples": 1880,
+   "p_default": 0.6628,
+   "gini": 0.447
+  },
+  {
+   "id": 2,
+   "feature": 6,
+   "threshold": 1.5,
+   "left": 3,
+   "right": 10,
+   "samples": 678,
+   "p_default": 0.3982,
+   "gini": 0.4793
+  },
+  {
+   "id": 3,
+   "feature": 7,
+   "threshold": 0.938,
+   "left": 4,
+   "right": 7,
+   "samples": 573,
+   "p_default": 0.3246,
+   "gini": 0.4385
+  },
+  {
+   "id": 4,
+   "feature": 3,
+   "threshold": 112500.0,
+   "left": 5,
+   "right": 6,
+   "samples": 285,
+   "p_default": 0.1895,
+   "gini": 0.3071
+  },
+  {
+   "id": 5,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 166,
+   "p_default": 0.2771,
+   "gini": 0.4006
+  },
+  {
+   "id": 6,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 119,
+   "p_default": 0.0672,
+   "gini": 0.1254
+  },
+  {
+   "id": 7,
+   "feature": 3,
+   "threshold": 56500.0,
+   "left": 8,
+   "right": 9,
+   "samples": 288,
+   "p_default": 0.4583,
+   "gini": 0.4965
+  },
+  {
+   "id": 8,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 108,
+   "p_default": 0.5741,
+   "gini": 0.489
+  },
+  {
+   "id": 9,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 180,
+   "p_default": 0.3889,
+   "gini": 0.4753
+  },
+  {
+   "id": 10,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 105,
+   "p_default": 0.8,
+   "gini": 0.32
+  },
+  {
+   "id": 11,
+   "feature": 7,
+   "threshold": 1.8863,
+   "left": 12,
+   "right": 17,
+   "samples": 1202,
+   "p_default": 0.812,
+   "gini": 0.3053
+  },
+  {
+   "id": 12,
+   "feature": 9,
+   "threshold": 0.9899,
+   "left": 13,
+   "right": 16,
+   "samples": 556,
+   "p_default": 0.696,
+   "gini": 0.4231
+  },
+  {
+   "id": 13,
+   "feature": 4,
+   "threshold": 129000.0,
+   "left": 14,
+   "right": 15,
+   "samples": 405,
+   "p_default": 0.7728,
+   "gini": 0.3511
+  },
+  {
+   "id": 14,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 305,
+   "p_default": 0.8197,
+   "gini": 0.2956
+  },
+  {
+   "id": 15,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 100,
+   "p_default": 0.63,
+   "gini": 0.4662
+  },
+  {
+   "id": 16,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 151,
+   "p_default": 0.4901,
+   "gini": 0.4998
+  },
+  {
+   "id": 17,
+   "feature": 9,
+   "threshold": 1.7824,
+   "left": 18,
+   "right": 21,
+   "samples": 646,
+   "p_default": 0.9118,
+   "gini": 0.1609
+  },
+  {
+   "id": 18,
+   "feature": 7,
+   "threshold": 2.7156,
+   "left": 19,
+   "right": 20,
+   "samples": 531,
+   "p_default": 0.9454,
+   "gini": 0.1033
+  },
+  {
+   "id": 19,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 265,
+   "p_default": 0.8981,
+   "gini": 0.183
+  },
+  {
+   "id": 20,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 266,
+   "p_default": 0.9925,
+   "gini": 0.0149
+  },
+  {
+   "id": 21,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 115,
+   "p_default": 0.7565,
+   "gini": 0.3684
+  },
+  {
+   "id": 22,
+   "feature": 7,
+   "threshold": 2.1226,
+   "left": 23,
+   "right": 36,
+   "samples": 4120,
+   "p_default": 0.126,
+   "gini": 0.2202
+  },
+  {
+   "id": 23,
+   "feature": 6,
+   "threshold": 5.5,
+   "left": 24,
+   "right": 31,
+   "samples": 3682,
+   "p_default": 0.0826,
+   "gini": 0.1515
+  },
+  {
+   "id": 24,
+   "feature": 7,
+   "threshold": 1.4101,
+   "left": 25,
+   "right": 28,
+   "samples": 3364,
+   "p_default": 0.0461,
+   "gini": 0.0879
+  },
+  {
+   "id": 25,
+   "feature": 6,
+   "threshold": 2.5,
+   "left": 26,
+   "right": 27,
+   "samples": 2456,
+   "p_default": 0.0257,
+   "gini": 0.05
+  },
+  {
+   "id": 26,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 2301,
+   "p_default": 0.0187,
+   "gini": 0.0367
+  },
+  {
+   "id": 27,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 155,
+   "p_default": 0.129,
+   "gini": 0.2248
+  },
+  {
+   "id": 28,
+   "feature": 8,
+   "threshold": 0.518,
+   "left": 29,
+   "right": 30,
+   "samples": 908,
+   "p_default": 0.1013,
+   "gini": 0.1821
+  },
+  {
+   "id": 29,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 707,
+   "p_default": 0.075,
+   "gini": 0.1387
+  },
+  {
+   "id": 30,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 201,
+   "p_default": 0.194,
+   "gini": 0.3128
+  },
+  {
+   "id": 31,
+   "feature": 7,
+   "threshold": 0.9179,
+   "left": 32,
+   "right": 33,
+   "samples": 318,
+   "p_default": 0.4686,
+   "gini": 0.498
+  },
+  {
+   "id": 32,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 115,
+   "p_default": 0.2,
+   "gini": 0.32
+  },
+  {
+   "id": 33,
+   "feature": 2,
+   "threshold": 0.9011,
+   "left": 34,
+   "right": 35,
+   "samples": 203,
+   "p_default": 0.6207,
+   "gini": 0.4709
+  },
+  {
+   "id": 34,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 91,
+   "p_default": 0.7473,
+   "gini": 0.3777
+  },
+  {
+   "id": 35,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 112,
+   "p_default": 0.5179,
+   "gini": 0.4994
+  },
+  {
+   "id": 36,
+   "feature": 6,
+   "threshold": 0.5,
+   "left": 37,
+   "right": 42,
+   "samples": 438,
+   "p_default": 0.4909,
+   "gini": 0.4998
+  },
+  {
+   "id": 37,
+   "feature": 7,
+   "threshold": 3.1237,
+   "left": 38,
+   "right": 41,
+   "samples": 344,
+   "p_default": 0.4041,
+   "gini": 0.4816
+  },
+  {
+   "id": 38,
+   "feature": 2,
+   "threshold": 0.0094,
+   "left": 39,
+   "right": 40,
+   "samples": 254,
+   "p_default": 0.2992,
+   "gini": 0.4194
+  },
+  {
+   "id": 39,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 91,
+   "p_default": 0.3956,
+   "gini": 0.4782
+  },
+  {
+   "id": 40,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 163,
+   "p_default": 0.2454,
+   "gini": 0.3704
+  },
+  {
+   "id": 41,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 90,
+   "p_default": 0.7,
+   "gini": 0.42
+  },
+  {
+   "id": 42,
+   "feature": -1,
+   "threshold": null,
+   "left": -1,
+   "right": -1,
+   "samples": 94,
+   "p_default": 0.8085,
+   "gini": 0.3096
+  }
+ ]
+}
