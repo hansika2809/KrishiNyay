@@ -5,13 +5,13 @@ import { Section, Tabs, Bar } from '../components/ui.jsx';
 
 const TABLE_NOTES = {
   region: 'Master: UP districts', bank: 'Master: banks', branch: 'Bank branch in a district (bank 1—N branch, region 1—N branch)',
-  officer: 'Bank employee who records decisions', scheme: 'Government loan scheme (guarantee %, deadline)',
+  officer: 'Bank employee who records decisions (signs in with BO- ID)', govt_official: 'State / district official (signs in; region NULL = state-wide)', scheme: 'Government loan scheme (guarantee %, deadline)',
   animal_type: 'Lookup: animal valuation (2NF split)', crop: 'Lookup: crop season (2NF split)',
   farmer: 'Applicant (one row per farmer)', land_holding: '1NF: one row per land plot',
   livestock_holding: 'Composite PK (farmer_id, animal_type_id)', existing_loan: '1NF: one row per existing loan',
   loan_application: 'One row per application', application_crop: 'Composite PK (application_id, crop_id)',
   risk_assessment: 'Random Forest output, 1:1 with application', loan_decision: 'Bank decision + reason, 1:0..1 with application',
-  govt_notice: 'Government prompt to bank', app_meta: 'App settings',
+  govt_notice: 'Government prompt to bank', app_meta: 'App settings incl. credit-limit rule',
 };
 
 function ResultTable({ columns, values, max = 200 }) {
@@ -200,7 +200,7 @@ export default function DataView() {
         <div>
           <div className="eyebrow">Under the hood</div>
           <h1>Database</h1>
-          <p className="muted">A normalised relational database (17 tables, 2 views) running as real SQLite in your browser. Every application is scored by a 100-tree Random Forest and the score, with its reasons, is stored in risk_assessment.</p>
+          <p className="muted">A normalised relational database (18 tables, 3 views, 1 guardrail trigger) running as real SQLite in your browser. The trigger trg_credit_limit refuses any loan application that would take a farmer’s pending + approved loans above their credit limit. Every application is scored by a 100-tree Random Forest and the score, with its reasons, is stored in risk_assessment.</p>
         </div>
         <div className="row-gap">
           <button className="btn ghost sm" onClick={download}>⬇ Download .sqlite</button>

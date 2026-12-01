@@ -52,6 +52,15 @@ CREATE TABLE officer (
   designation   TEXT    NOT NULL
 );
 
+-- State / district agriculture officials who sign in to the monitoring dashboard.
+-- region_id NULL = state-wide access; otherwise the official sees one district.
+CREATE TABLE govt_official (
+  official_id   TEXT    PRIMARY KEY,               -- login ID, e.g. UP-AGRI-001, UP-DAO-01
+  official_name TEXT    NOT NULL,
+  designation   TEXT    NOT NULL,
+  region_id     INTEGER REFERENCES region(region_id)
+);
+
 CREATE TABLE scheme (
   scheme_id          INTEGER PRIMARY KEY,
   scheme_code        TEXT    NOT NULL UNIQUE,
@@ -213,3 +222,34 @@ FROM loan_application a
 JOIN branch br            ON br.branch_id = a.branch_id
 LEFT JOIN loan_decision d ON d.application_id = a.application_id
 LEFT JOIN risk_assessment r ON r.application_id = a.application_id;
+
+
+-- ---------- Credit-limit guardrail ----------
+-- A farmer may hold several loans, but pending + approved loans together must stay
+-- within one limit tied to repayment capacity:
+--   credit_limit = MIN(annual_income x credit_limit_income_multiple, credit_limit_ceiling)
+-- Both settings live in app_meta. Rejected applications do not count; an approved
+-- loan counts at its sanctioned amount, a pending one at the amount requested.
+CREATE VIEW v_farmer_credit AS
+SELECT x.farmer_id, x.credit_limit, x.used, x.credit_limit - x.used AS available
+FROM (
+  SELECT f.farmer_id,
+         CAST(MIN(f.annual_income * (SELECT CAST(meta_value AS REAL) FROM app_meta WHERE meta_key = 'credit_limit_income_multiple'),
+                  (SELECT CAST(meta_value AS INTEGER) FROM app_meta WHERE meta_key = 'credit_limit_ceiling')) AS INTEGER) AS credit_limit,
+         COALESCE(SUM(CASE WHEN d.decision = 'Approved' THEN d.sanctioned_amount
+                           WHEN d.application_id IS NULL THEN a.amount_requested
+                           ELSE 0 END), 0) AS used
+  FROM farmer f
+  LEFT JOIN loan_application a ON a.farmer_id = f.farmer_id
+  LEFT JOIN loan_decision d    ON d.application_id = a.application_id
+  GROUP BY f.farmer_id
+) x;
+
+-- The database itself refuses an application that would take a farmer over the limit,
+-- even if the web form were bypassed.
+CREATE TRIGGER trg_credit_limit
+BEFORE INSERT ON loan_application
+WHEN NEW.amount_requested > (SELECT available FROM v_farmer_credit WHERE farmer_id = NEW.farmer_id)
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_LIMIT: pending and approved loans would exceed this farmer''s credit limit');
+END;

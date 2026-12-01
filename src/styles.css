@@ -376,3 +376,50 @@ select:focus, input:focus, textarea:focus { outline: 2px solid rgba(22, 101, 52,
   .journey { grid-template-columns: 1fr; }
   .rs-row { grid-template-columns: minmax(110px, 1fr) 80px 44px; }
 }
+
+/* ---------- sign-in, farmer portal ---------- */
+.topbar { justify-content: space-between; }
+.brand-btn { background: none; border: 0; color: inherit; padding: 0; text-align: left; cursor: pointer; }
+.whoami { display: flex; align-items: center; gap: 12px; }
+.whoami-text { display: flex; flex-direction: column; text-align: right; line-height: 1.25; }
+.whoami-text small { font-size: 11px; opacity: .75; }
+.whoami-text b { font-size: 13.5px; }
+.whoami-out { background: rgba(255, 255, 255, .1); color: #fff; border-color: rgba(255, 255, 255, .35); }
+.whoami-out:hover { background: rgba(255, 255, 255, .2); border-color: #fff; }
+
+.landing { max-width: 1180px; margin: 0 auto; }
+.landing-head { text-align: center; margin: 18px auto 26px; max-width: 720px; }
+.landing-head h1 { font-size: 32px; letter-spacing: -.02em; margin: 4px 0 8px; }
+.signin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.signin-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+.signin-card:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.signin-card h2 { margin: 0; font-size: 21px; }
+.signin-card p { margin: 0; font-size: 13.5px; line-height: 1.5; min-height: 60px; }
+.signin-card input { font-size: 15px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 9px; }
+.signin-icon { width: 52px; height: 52px; border-radius: 50%; background: var(--brand-soft); display: grid; place-items: center; font-size: 26px; }
+.btn.block { width: 100%; justify-content: center; padding: 10px 14px; }
+.demo-ids { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.landing-foot { text-align: center; margin-top: 22px; }
+input.invalid { border-color: var(--bad) !important; background: var(--bad-soft); }
+
+.farmer-head { align-items: center; justify-content: flex-start; }
+.credit-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+.credit-card.full { border-color: #fca5a5; }
+.credit-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.credit-big { font-size: 28px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.credit-mid { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.credit-bar { height: 10px; border-radius: 6px; background: var(--brand-soft); overflow: hidden; }
+.credit-bar span { display: block; height: 100%; background: var(--brand); border-radius: 6px; }
+.credit-card.full .credit-bar span { background: var(--bad); }
+.choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+.choice { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); color: var(--ink-2); font-size: 13px; }
+.choice b { font-size: 17px; color: var(--ink); }
+.choice:hover { border-color: var(--brand); }
+.choice.on { border: 2px solid var(--brand); background: #f3fbf5; }
+.choice-icon { font-size: 22px; }
+
+@media (max-width: 1000px) {
+  .signin-grid, .credit-top, .choice-row { grid-template-columns: 1fr; }
+  .signin-card p { min-height: 0; }
+  .whoami-text { display: none; }
+}

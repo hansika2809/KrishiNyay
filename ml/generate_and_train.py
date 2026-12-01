@@ -28,6 +28,8 @@ OUT_DATA = ROOT / "public" / "data"
 SEED_DATE = dt.date(2026, 11, 19)          # app shifts all dates so "today" == this date
 LAND_VALUE_PER_ACRE = 600_000               # notional collateral value of owned land (Rs)
 MODEL_VERSION = "rf-1"
+CREDIT_LIMIT_MULTIPLE = 3          # credit limit = annual income x 3 ...
+CREDIT_LIMIT_CEILING = 1_000_000   # ... but never above Rs 10 lakh (pending + approved loans together)
 
 random.seed(7)
 rng = np.random.default_rng(7)
@@ -420,6 +422,12 @@ def seed(model):
                               "govt_guarantee_pct", "sla_days"], SCHEMES))
     sql.append(ins("animal_type", ["animal_type_id", "animal_name", "unit_value"], ANIMALS))
     sql.append(ins("crop", ["crop_id", "crop_name", "season"], CROPS))
+    # settings first: the credit-limit trigger reads them while loan applications are inserted
+    sql.append(ins("app_meta", ["meta_key", "meta_value"], [
+        ("seed_date", SEED_DATE.isoformat()), ("model_version", MODEL_VERSION),
+        ("credit_limit_income_multiple", str(CREDIT_LIMIT_MULTIPLE)), ("credit_limit_ceiling", str(CREDIT_LIMIT_CEILING))]))
+    rng2 = np.random.default_rng(11)   # separate streams so adding these does not change the farmers above
+    rnd2 = random.Random(11)
 
     branches, officers, branch_of = [], [], {}
     bid = oid = 0
@@ -437,11 +445,18 @@ def seed(model):
                     officers.append((oid, bid, f"{random.choice(OFFICER_FIRST)} {random.choice(SURNAMES[:20])}", d))
     sql.append(ins("branch", ["branch_id", "bank_id", "region_id", "branch_name", "ifsc"], branches))
     sql.append(ins("officer", ["officer_id", "branch_id", "officer_name", "designation"], officers))
+    officials = [("UP-AGRI-001", f"{rnd2.choice(OFFICER_FIRST)} {rnd2.choice(SURNAMES[:20])}",
+                  "Director of Agriculture, Uttar Pradesh", None)]
+    for rid, rname, *_ in REGIONS:
+        officials.append((f"UP-DAO-{rid:02d}", f"{rnd2.choice(OFFICER_FIRST)} {rnd2.choice(SURNAMES[:20])}",
+                          f"District Agriculture Officer, {rname}", rid))
+    sql.append(ins("govt_official", ["official_id", "official_name", "designation", "region_id"], officials))
     officer_by_branch = {}
     for o in officers:
         officer_by_branch.setdefault(o[1], []).append(o[0])
 
     farmers, lands, stock, exloans, apps, acrops, risks, decisions, notices = [], [], [], [], [], [], [], [], []
+    older = []   # earlier, already-approved loans: shows one farmer holding several loans under one limit
     phones, fid, lid, eid, nid = set(), 0, 0, 0, 0
     purposes = {1: "Crop production (seeds, fertiliser, labour)", 2: "Purchase of milch animals",
                 3: "Solar irrigation pump installation", 4: "Purchase of tractor / power tiller",
@@ -451,6 +466,8 @@ def seed(model):
         for _ in range(int(rng.integers(105, 135))):
             fid += 1
             p = make_profile(zone)
+            limit = int(min(p["income"] * CREDIT_LIMIT_MULTIPLE, CREDIT_LIMIT_CEILING))
+            p["amount"] = min(p["amount"], limit // 1000 * 1000)   # every request respects the limit
             gender = "Female" if rng.random() < .18 else "Male"
             muslim = rng.random() < .16
             males, females, surs = (M_MALE, M_FEMALE, M_SURNAMES) if muslim else (MALE, FEMALE, SURNAMES)
@@ -501,6 +518,13 @@ def seed(model):
             s, band, path = score(model, f)
             risks.append((app_id, MODEL_VERSION, s, band, json.dumps(path, ensure_ascii=False), applied.isoformat()))
 
+            room = limit - p["amount"]
+            if rng2.random() < .22 and room >= 20_000:
+                amt = int(min(300_000, room * rng2.uniform(.4, 1.0)) // 1000 * 1000)
+                if amt >= 10_000:
+                    older.append(dict(fid=fid, br=br, p=p, amount=amt, farmer_idx=len(farmers) - 1,
+                                      applied=SEED_DATE - dt.timedelta(days=int(rng2.integers(150, 330)))))
+
             beh = BANK_BEHAVIOUR[bank]
             age = (SEED_DATE - applied).days
             p_pend = beh["pend_high"] if band == "High" else beh["pend"]
@@ -526,6 +550,23 @@ def seed(model):
             else:
                 decisions.append((app_id, officer, "Rejected", reject_reason(p, f, band, biased), None, decided.isoformat()))
 
+    next_id = fid
+    for o in older:
+        next_id += 1
+        q = dict(o["p"], amount=o["amount"], scheme=1)
+        fo = features(q)
+        s_, band_, path_ = score(model, fo)
+        applied_o = o["applied"]
+        apps.append((next_id, o["fid"], o["br"], 1, o["amount"], purposes[1], tenure[1],
+                     applied_o.isoformat(), (applied_o + dt.timedelta(days=SCHEMES[0][6])).isoformat()))
+        acrops.append((next_id, rnd2.choice([1, 2, 4, 5]), round(max(.1, sum(x["area"] for x in q["plots"])), 2)))
+        risks.append((next_id, MODEL_VERSION, s_, band_, json.dumps(path_, ensure_ascii=False), applied_o.isoformat()))
+        decisions.append((next_id, officer_by_branch[o["br"]][0], "Approved", approve_reason(q, fo, band_, 1, o["amount"]),
+                          o["amount"], (applied_o + dt.timedelta(days=int(rng2.integers(3, 13)))).isoformat()))
+        row = list(farmers[o["farmer_idx"]])   # registered before the first loan
+        row[13] = min(row[13], (applied_o - dt.timedelta(days=int(rng2.integers(1, 4)))).isoformat())
+        farmers[o["farmer_idx"]] = tuple(row)
+
     sql.append(ins("farmer", ["farmer_id", "full_name", "father_name", "gender", "dob", "aadhaar_last4", "phone",
                               "village", "region_id", "social_category", "annual_income", "family_size", "photo",
                               "registered_on"], farmers))
@@ -541,14 +582,13 @@ def seed(model):
     sql.append(ins("loan_decision", ["application_id", "officer_id", "decision", "reason", "sanctioned_amount",
                                      "decided_on"], decisions))
     sql.append(ins("govt_notice", ["notice_id", "application_id", "message", "sent_on", "acknowledged"], notices))
-    sql.append(ins("app_meta", ["meta_key", "meta_value"], [("seed_date", SEED_DATE.isoformat()),
-                                                             ("model_version", MODEL_VERSION)]))
     sql.append("COMMIT;")
     (OUT_DATA / "seed.sql").write_text("\n".join(sql), encoding="utf-8")
     bands = {}
     for r in risks:
         bands[r[3]] = bands.get(r[3], 0) + 1
-    print(f"Seed: {len(farmers)} farmers, {len(branches)} branches, {len(decisions)} decisions, "
+    print(f"Seed: {len(farmers)} farmers ({len(older)} with an earlier approved loan), {len(apps)} applications, "
+          f"{len(officials)} govt officials, {len(branches)} branches, {len(decisions)} decisions, "
           f"{len(apps) - len(decisions)} pending, {len(notices)} notices, bands={bands}")
 
 

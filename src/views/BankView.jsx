@@ -1,21 +1,19 @@
 import { useMemo, useState } from 'react';
-import { query } from '../db.js';
+import { query, one } from '../db.js';
+import { fmtOfficerId } from '../session.js';
 import { listApplications, acknowledgeNotice } from '../queries.js';
 import { pct, inrShort, useDbVersion, todayISO, fmtDate } from '../util.js';
 import { Kpi, Tabs, Drawer, Section } from '../components/ui.jsx';
 import ApplicationList from '../components/ApplicationList.jsx';
 import FarmerDetail from '../components/FarmerDetail.jsx';
 
-export default function BankView() {
+export default function BankView({ officerId }) {
   const v = useDbVersion();
-  const banks = useMemo(() => query('SELECT * FROM bank ORDER BY bank_id'), []);
-  const [bankId, setBankId] = useState(1);
-  const branches = useMemo(() => query(`SELECT br.branch_id, br.branch_name, br.ifsc, r.region_name
-      FROM branch br JOIN region r ON r.region_id = br.region_id WHERE br.bank_id = :b ORDER BY r.region_name, br.branch_name`, { ':b': bankId }), [bankId]);
-  const [branchId, setBranchId] = useState(null);
-  const branch = branches.find((b) => b.branch_id === branchId) || branches[0];
-  const bid = branch?.branch_id;
-  const officer = useMemo(() => bid && query('SELECT * FROM officer WHERE branch_id=:b ORDER BY officer_id', { ':b': bid })[0], [bid]);
+  // The officer's ID fixes the branch: each officer only sees their own branch's queue.
+  const officer = useMemo(() => one(`SELECT o.*, br.branch_name, br.ifsc, b.bank_name, r.region_name
+      FROM officer o JOIN branch br ON br.branch_id = o.branch_id JOIN bank b ON b.bank_id = br.bank_id
+      JOIN region r ON r.region_id = br.region_id WHERE o.officer_id = :o`, { ':o': officerId }), [officerId]);
+  const bid = officer?.branch_id;
   const rows = useMemo(() => (bid ? listApplications({ branchId: bid }) : []), [bid, v]);
   const notices = useMemo(() => (bid ? query(`SELECT n.*, f.full_name FROM govt_notice n
       JOIN loan_application a ON a.application_id = n.application_id JOIN farmer f ON f.farmer_id = a.farmer_id
@@ -40,21 +38,13 @@ export default function BankView() {
           <h1>Loan Applications Queue</h1>
           <p className="muted">Applications are scored by a Random Forest model (100 trees), each with its top reasons. Under government-backed schemes, <b>high-risk farmers are served first</b>: the queue is sorted by risk score, highest on top.</p>
         </div>
-        <div className="login-box">
-          <label className="field-inline">
-            <span>Bank</span>
-            <select value={bankId} onChange={(e) => { setBankId(Number(e.target.value)); setBranchId(null); setSel(null); }}>
-              {banks.map((b) => <option key={b.bank_id} value={b.bank_id}>{b.bank_name}</option>)}
-            </select>
-          </label>
-          <label className="field-inline">
-            <span>Branch</span>
-            <select value={bid || ''} onChange={(e) => { setBranchId(Number(e.target.value)); setSel(null); }}>
-              {branches.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.region_name} — {b.branch_name}</option>)}
-            </select>
-          </label>
-          {officer && <div className="muted small">Signed in as <b>{officer.officer_name}</b> · {officer.designation} · IFSC {branch.ifsc}</div>}
-        </div>
+        {officer && (
+          <div className="login-box">
+            <b>{officer.bank_name}</b>
+            <span>{officer.branch_name} · {officer.region_name}</span>
+            <span className="muted small">{officer.officer_name} · {officer.designation} · {fmtOfficerId(officer.officer_id)} · IFSC {officer.ifsc}</span>
+          </div>
+        )}
       </div>
 
       {notices.length > 0 && (
@@ -94,7 +84,7 @@ export default function BankView() {
       </Section>
 
       <Drawer open={!!sel} onClose={() => setSel(null)} title="Applicant file · Bank view">
-        {sel && <FarmerDetail appId={sel} mode="bank" onDecided={(d) => { setSel(null); setToast(`Decision recorded: ${d === 'Approved' ? 'loan granted' : 'loan rejected'}. Government dashboard updated.`); }} />}
+        {sel && <FarmerDetail appId={sel} mode="bank" officerId={officerId} onDecided={(d) => { setSel(null); setToast(`Decision recorded: ${d === 'Approved' ? 'loan granted' : 'loan rejected'}. Government dashboard updated.`); }} />}
       </Drawer>
     </div>
   );

@@ -29,13 +29,15 @@ const REJECT_CHIPS = [
   'Documents incomplete: lease agreement not submitted.',
 ];
 
-function DecisionForm({ d, onDone }) {
+function DecisionForm({ d, onDone, officerId }) {
   const { app } = d;
   const [decision, setDecision] = useState('Approved');
   const [reason, setReason] = useState('');
   const [amount, setAmount] = useState(app.amount_requested);
   const [err, setErr] = useState('');
-  const officer = one('SELECT officer_id, officer_name, designation FROM officer WHERE branch_id = :b ORDER BY officer_id LIMIT 1', { ':b': app.branch_id });
+  const officer = officerId
+    ? one('SELECT officer_id, officer_name, designation FROM officer WHERE officer_id = :o', { ':o': officerId })
+    : one('SELECT officer_id, officer_name, designation FROM officer WHERE branch_id = :b ORDER BY officer_id LIMIT 1', { ':b': app.branch_id });
   const guaranteed = app.risk_band === 'High' && app.govt_guarantee_pct >= 50;
 
   function submit() {
@@ -103,7 +105,7 @@ function NoticeForm({ d }) {
   );
 }
 
-export default function FarmerDetail({ appId, mode = 'govt', onDecided }) {
+export default function FarmerDetail({ appId, mode = 'govt', onDecided, officerId }) {
   const v = useDbVersion();
   const d = useMemo(() => applicationDetail(appId), [appId, v]);
   if (!d) return null;
@@ -178,7 +180,7 @@ export default function FarmerDetail({ appId, mode = 'govt', onDecided }) {
           )}
         </div>
       ) : (
-        mode === 'bank' ? <DecisionForm d={d} onDone={onDecided} /> : <NoticeForm d={d} />
+        mode === 'bank' ? <DecisionForm d={d} onDone={onDecided} officerId={officerId} /> : <NoticeForm d={d} />
       )}
 
       <div className="grid-2">

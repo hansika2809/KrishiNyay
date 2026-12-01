@@ -119,43 +119,84 @@ export function acknowledgeNotice(noticeId) {
   commit();
 }
 
-// Farmer submits a new application: one transaction writes to 6 tables, then
-// the Random Forest scores it and writes risk_assessment.
-export function submitApplication(form) {
-  return transaction(() => {
-    const t = todayISO();
-    const farmerId = run(`
-      INSERT INTO farmer (full_name, father_name, gender, dob, aadhaar_last4, phone, village, region_id,
-                          social_category, annual_income, family_size, photo, registered_on)
-      VALUES (:n, :fa, :g, :dob, :aa, :ph, :v, :r, :c, :inc, :fs, :photo, :t)`, {
-      ':n': form.full_name, ':fa': form.father_name, ':g': form.gender, ':dob': form.dob,
-      ':aa': form.aadhaar.slice(-4), ':ph': form.phone, ':v': form.village, ':r': Number(form.region_id),
-      ':c': form.social_category, ':inc': Number(form.annual_income), ':fs': Number(form.family_size),
-      ':photo': form.photo || null, ':t': t,
-    });
-    form.land.forEach((l) => run(`INSERT INTO land_holding (farmer_id, khasra_no, area_acres, ownership, irrigation)
-                                    VALUES (:f, :k, :a, :o, :i)`,
-    { ':f': farmerId, ':k': l.khasra_no, ':a': Number(l.area_acres), ':o': l.ownership, ':i': l.irrigation }));
-    Object.entries(form.livestock).forEach(([aid, c]) => Number(c) > 0 && run(
-      'INSERT INTO livestock_holding (farmer_id, animal_type_id, head_count) VALUES (:f, :a, :c)',
-      { ':f': farmerId, ':a': Number(aid), ':c': Number(c) }));
-    form.loans.forEach((l) => run(`INSERT INTO existing_loan (farmer_id, lender_name, outstanding_amount, overdue_months)
-                                     VALUES (:f, :l, :o, :m)`,
-    { ':f': farmerId, ':l': l.lender_name, ':o': Number(l.outstanding_amount), ':m': Number(l.overdue_months || 0) }));
-    const scheme = one('SELECT * FROM scheme WHERE scheme_id = :s', { ':s': Number(form.scheme_id) });
-    const amount = Number(form.amount_requested);
-    const appId = run(`
-      INSERT INTO loan_application (farmer_id, branch_id, scheme_id, amount_requested, purpose, tenure_months, applied_on, deadline)
-      VALUES (:f, :b, :s, :amt, :p, :ten, :t, :dl)`, {
-      ':f': farmerId, ':b': Number(form.branch_id), ':s': scheme.scheme_id, ':amt': amount, ':p': form.purpose,
-      ':ten': Number(form.tenure_months), ':t': t, ':dl': addDays(t, scheme.sla_days),
-    });
-    form.crops.forEach((c) => run('INSERT INTO application_crop (application_id, crop_id, area_acres) VALUES (:a, :c, :ar)',
-      { ':a': appId, ':c': Number(c.crop_id), ':ar': Number(c.area_acres) }));
-    const result = predict(computeFeatures(farmerId, amount));
-    run(`INSERT INTO risk_assessment (application_id, model_version, risk_score, risk_band, decision_path, assessed_on)
-         VALUES (:a, :m, :s, :b, :p, :t)`,
-    { ':a': appId, ':m': getModel().model_version, ':s': result.score, ':b': result.band, ':p': JSON.stringify(result.explain), ':t': t });
-    return { appId, farmerId, ...result, deadline: addDays(t, scheme.sla_days) };
+// ---------- Credit-limit guardrail ----------
+// A farmer may hold several loans, but pending + approved loans together must stay within
+// MIN(annual income x multiple, ceiling). The same rule is enforced by the database trigger
+// trg_credit_limit (schema.sql), so the form check below is for clear messages, not the only guard.
+export function creditSettings() {
+  const m = Object.fromEntries(query("SELECT meta_key, meta_value FROM app_meta WHERE meta_key LIKE 'credit_limit_%'")
+    .map((r) => [r.meta_key, Number(r.meta_value)]));
+  return { multiple: m.credit_limit_income_multiple, ceiling: m.credit_limit_ceiling };
+}
+export function creditLimitFor(income) {
+  const { multiple, ceiling } = creditSettings();
+  return Math.floor(Math.min(Number(income || 0) * multiple, ceiling));
+}
+export function farmerCredit(farmerId) {
+  return one('SELECT credit_limit, used, available FROM v_farmer_credit WHERE farmer_id = :f', { ':f': farmerId });
+}
+const friendly = (e) => (/CREDIT_LIMIT/.test(String(e.message || e))
+  ? new Error('This loan would take you over your credit limit. The database refused it; please request a smaller amount.')
+  : e);
+
+// Writes one loan application (+ crops) and its Random Forest score. Used inside a transaction.
+function insertLoan(farmerId, loan, t) {
+  const scheme = one('SELECT * FROM scheme WHERE scheme_id = :s', { ':s': Number(loan.scheme_id) });
+  const amount = Number(loan.amount_requested);
+  const appId = run(`
+    INSERT INTO loan_application (farmer_id, branch_id, scheme_id, amount_requested, purpose, tenure_months, applied_on, deadline)
+    VALUES (:f, :b, :s, :amt, :p, :ten, :t, :dl)`, {
+    ':f': farmerId, ':b': Number(loan.branch_id), ':s': scheme.scheme_id, ':amt': amount, ':p': loan.purpose,
+    ':ten': Number(loan.tenure_months), ':t': t, ':dl': addDays(t, scheme.sla_days),
   });
+  loan.crops.forEach((c) => run('INSERT INTO application_crop (application_id, crop_id, area_acres) VALUES (:a, :c, :ar)',
+    { ':a': appId, ':c': Number(c.crop_id), ':ar': Number(c.area_acres) }));
+  const result = predict(computeFeatures(farmerId, amount));
+  run(`INSERT INTO risk_assessment (application_id, model_version, risk_score, risk_band, decision_path, assessed_on)
+       VALUES (:a, :m, :s, :b, :p, :t)`,
+  { ':a': appId, ':m': getModel().model_version, ':s': result.score, ':b': result.band, ':p': JSON.stringify(result.explain), ':t': t });
+  return { appId, farmerId, ...result, deadline: addDays(t, scheme.sla_days) };
+}
+
+// New farmer registers and applies: one transaction writes farmer, land, livestock,
+// existing loans, the application, its crops and its risk score.
+export function submitApplication(form) {
+  try {
+    return transaction(() => {
+      const t = todayISO();
+      const farmerId = run(`
+        INSERT INTO farmer (full_name, father_name, gender, dob, aadhaar_last4, phone, village, region_id,
+                            social_category, annual_income, family_size, photo, registered_on)
+        VALUES (:n, :fa, :g, :dob, :aa, :ph, :v, :r, :c, :inc, :fs, :photo, :t)`, {
+        ':n': form.full_name, ':fa': form.father_name, ':g': form.gender, ':dob': form.dob,
+        ':aa': form.aadhaar.slice(-4), ':ph': form.phone, ':v': form.village, ':r': Number(form.region_id),
+        ':c': form.social_category, ':inc': Number(form.annual_income), ':fs': Number(form.family_size),
+        ':photo': form.photo || null, ':t': t,
+      });
+      form.land.forEach((l) => run(`INSERT INTO land_holding (farmer_id, khasra_no, area_acres, ownership, irrigation)
+                                      VALUES (:f, :k, :a, :o, :i)`,
+      { ':f': farmerId, ':k': l.khasra_no, ':a': Number(l.area_acres), ':o': l.ownership, ':i': l.irrigation }));
+      Object.entries(form.livestock).forEach(([aid, c]) => Number(c) > 0 && run(
+        'INSERT INTO livestock_holding (farmer_id, animal_type_id, head_count) VALUES (:f, :a, :c)',
+        { ':f': farmerId, ':a': Number(aid), ':c': Number(c) }));
+      form.loans.forEach((l) => run(`INSERT INTO existing_loan (farmer_id, lender_name, outstanding_amount, overdue_months)
+                                       VALUES (:f, :l, :o, :m)`,
+      { ':f': farmerId, ':l': l.lender_name, ':o': Number(l.outstanding_amount), ':m': Number(l.overdue_months || 0) }));
+      return insertLoan(farmerId, form, t);
+    });
+  } catch (e) { throw friendly(e); }
+}
+
+// A signed-in farmer applies for another loan. Profile (land, livestock, income) is already on file.
+export function submitLoan(farmerId, loan) {
+  try {
+    return transaction(() => insertLoan(farmerId, loan, todayISO()));
+  } catch (e) { throw friendly(e); }
+}
+
+export function farmerApplications(farmerId) {
+  return query(`SELECT a.*, s.scheme_name, s.scheme_code, br.branch_name, b.bank_name
+      FROM v_application a JOIN scheme s ON s.scheme_id = a.scheme_id
+      JOIN branch br ON br.branch_id = a.branch_id JOIN bank b ON b.bank_id = br.bank_id
+     WHERE a.farmer_id = :f ORDER BY a.applied_on DESC, a.application_id DESC`, { ':f': farmerId });
 }

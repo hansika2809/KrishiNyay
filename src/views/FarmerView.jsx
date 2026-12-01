@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { query, one } from '../db.js';
-import { submitApplication } from '../queries.js';
+import { submitApplication, submitLoan, farmerApplications, farmerCredit, creditLimitFor, creditSettings } from '../queries.js';
 import { inr, fmtDate, useDbVersion, deadlineInfo } from '../util.js';
-import { Section, Tabs, StatusPill, Tone, Empty } from '../components/ui.jsx';
+import { Section, StatusPill, Tone, Empty } from '../components/ui.jsx';
 import Avatar from '../components/Avatar.jsx';
+import { fmtFarmerId, signInFarmer } from '../session.js';
 
 const PURPOSE = {
   1: 'Crop production (seeds, fertiliser, labour)', 2: 'Purchase of milch animals',
@@ -71,7 +72,6 @@ function ApplyForm({ onDone }) {
   const set = (k, val) => setForm((f) => ({ ...f, [k]: val }));
   const regions = useMemo(() => query('SELECT * FROM region ORDER BY region_name'), []);
   const animals = useMemo(() => query('SELECT * FROM animal_type'), []);
-  const crops = useMemo(() => query('SELECT * FROM crop ORDER BY crop_name'), []);
   const schemes = useMemo(() => query('SELECT * FROM scheme'), []);
   const bankOpts = useMemo(() => query(`SELECT DISTINCT b.bank_id, b.bank_name FROM bank b JOIN branch br ON br.bank_id=b.bank_id
       WHERE br.region_id=:r ORDER BY b.bank_name`, { ':r': Number(form.region_id) }), [form.region_id]);
@@ -88,7 +88,7 @@ function ApplyForm({ onDone }) {
       if (!form.full_name || !form.father_name || !form.dob || !form.village) return 'Please fill name, father/husband name, date of birth and village.';
       if (!/^\d{12}$/.test(form.aadhaar)) return 'Aadhaar must be 12 digits (only the last 4 are stored).';
       if (!/^[6-9]\d{9}$/.test(form.phone)) return 'Enter a valid 10-digit mobile number.';
-      if (one('SELECT 1 AS x FROM farmer WHERE phone=:p', { ':p': form.phone })) return 'This mobile number is already registered. Use “Track application”.';
+      if (one('SELECT 1 AS x FROM farmer WHERE phone=:p', { ':p': form.phone })) return 'This mobile number is already registered. Sign in with your Farmer ID instead.';
       if (!(Number(form.annual_income) > 0)) return 'Enter annual household income.';
     }
     if (s === 1) {
@@ -97,13 +97,7 @@ function ApplyForm({ onDone }) {
       if (new Set(form.land.map((l) => l.khasra_no)).size !== form.land.length) return 'Khasra numbers must be unique.';
     }
     if (s === 2 && form.loans.some((l) => !l.lender_name || l.outstanding_amount === '')) return 'Complete or remove each existing loan row.';
-    if (s === 3) {
-      if (!(Number(form.amount_requested) > 0)) return 'Enter loan amount.';
-      if (Number(form.amount_requested) > scheme.max_amount) return `Maximum for ${scheme.scheme_code} is ${inr(scheme.max_amount)}.`;
-      if (!form.branch_id) return 'Choose a bank and branch.';
-      if (new Set(form.crops.map((c) => String(c.crop_id))).size !== form.crops.length) return 'Each crop can be listed once.';
-      if (form.crops.some((c) => !(Number(c.area_acres) > 0))) return 'Enter area for each crop.';
-    }
+    if (s === 3) return validateLoan(form, creditLimitFor(form.annual_income));
     return '';
   }
   function next() {
@@ -210,35 +204,12 @@ function ApplyForm({ onDone }) {
       )}
 
       {step === 3 && (
-        <div className="form-grid">
-          <F label="Government scheme">
-            <select value={form.scheme_id} onChange={(e) => { const s = Number(e.target.value); setForm((f) => ({ ...f, scheme_id: s, purpose: PURPOSE[s], tenure_months: TENURE[s] })); }}>
-              {schemes.map((s) => <option key={s.scheme_id} value={s.scheme_id}>{s.scheme_name} ({s.scheme_code})</option>)}
-            </select>
-          </F>
-          <div className="scheme-info">
-            Up to <b>{inr(scheme.max_amount)}</b> · {scheme.interest_rate}% p.a. · <b>{scheme.govt_guarantee_pct}% backed by government</b> · bank must decide within <b>{scheme.sla_days} days</b>
+        <div>
+          <div className="callout">
+            Your credit limit is <b>{inr(creditLimitFor(form.annual_income))}</b>: {creditSettings().multiple} × your annual income, up to {inr(creditSettings().ceiling)}.
+            You can apply for more loans later, as long as all pending and approved loans together stay within this limit.
           </div>
-          <F label="Loan amount (₹)"><input type="number" value={form.amount_requested} onChange={(e) => set('amount_requested', e.target.value)} /></F>
-          <F label="Purpose"><input value={form.purpose} onChange={(e) => set('purpose', e.target.value)} /></F>
-          <F label="Bank"><select value={form.bank_id} onChange={(e) => setForm((f) => ({ ...f, bank_id: e.target.value, branch_id: '' }))}><option value="">Select bank…</option>{bankOpts.map((b) => <option key={b.bank_id} value={b.bank_id}>{b.bank_name}</option>)}</select></F>
-          <F label="Branch"><select value={form.branch_id} onChange={(e) => set('branch_id', e.target.value)} disabled={!form.bank_id}><option value="">Select branch…</option>{branchOpts.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>)}</select></F>
-          <div className="span-2">
-            <h4 className="sub">Crops to be grown with this loan</h4>
-            <table className="tbl form-tbl">
-              <thead><tr><th>Crop</th><th>Area (acres)</th><th /></tr></thead>
-              <tbody>
-                {form.crops.map((c, i) => (
-                  <tr key={i}>
-                    <td><select value={c.crop_id} onChange={(e) => listSet('crops', i, 'crop_id', e.target.value)}>{crops.map((x) => <option key={x.crop_id} value={x.crop_id}>{x.crop_name} · {x.season}</option>)}</select></td>
-                    <td><input type="number" step="0.1" value={c.area_acres} onChange={(e) => listSet('crops', i, 'area_acres', e.target.value)} /></td>
-                    <td><button className="btn ghost sm" onClick={() => listDel('crops', i)}>Remove</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <button className="btn sm" onClick={() => listAdd('crops', { crop_id: 2, area_acres: '' })}>+ Add crop</button>
-          </div>
+          <LoanFields form={form} setForm={setForm} regionId={form.region_id} available={creditLimitFor(form.annual_income)} />
         </div>
       )}
 
@@ -269,79 +240,235 @@ function ApplyForm({ onDone }) {
   );
 }
 
-function Track({ initial }) {
-  const v = useDbVersion();
-  const [q, setQ] = useState(initial || '');
-  const apps = useMemo(() => {
-    const s = q.trim();
-    if (!s) return [];
-    return query(`SELECT a.*, f.full_name, f.gender, f.photo, f.farmer_id, s.scheme_name, s.scheme_code, br.branch_name, b.bank_name
-        FROM v_application a JOIN farmer f ON f.farmer_id=a.farmer_id JOIN scheme s ON s.scheme_id=a.scheme_id
-        JOIN branch br ON br.branch_id=a.branch_id JOIN bank b ON b.bank_id=br.bank_id
-       WHERE f.phone = :q OR a.application_id = :id ORDER BY a.applied_on DESC`, { ':q': s, ':id': Number(s) || -1 });
-  }, [q, v]);
+// ---------- Loan fields shared by registration and repeat loans ----------
+function LoanFields({ form, setForm, regionId, available }) {
+  const crops = useMemo(() => query('SELECT * FROM crop ORDER BY crop_name'), []);
+  const schemes = useMemo(() => query('SELECT * FROM scheme'), []);
+  const bankOpts = useMemo(() => query(`SELECT DISTINCT b.bank_id, b.bank_name FROM bank b JOIN branch br ON br.bank_id=b.bank_id
+      WHERE br.region_id=:r ORDER BY b.bank_name`, { ':r': Number(regionId) }), [regionId]);
+  const branchOpts = useMemo(() => (form.bank_id ? query('SELECT * FROM branch WHERE bank_id=:b AND region_id=:r',
+    { ':b': Number(form.bank_id), ':r': Number(regionId) }) : []), [form.bank_id, regionId]);
+  const scheme = schemes.find((s) => s.scheme_id === Number(form.scheme_id));
+  const set = (k, val) => setForm((f) => ({ ...f, [k]: val }));
+  const listSet = (i, k, val) => setForm((f) => ({ ...f, crops: f.crops.map((x, j) => (j === i ? { ...x, [k]: val } : x)) }));
+  const cap = Math.min(scheme.max_amount, Math.max(available, 0));
+  const amt = Number(form.amount_requested || 0);
   return (
-    <Section title="Track your application">
-      <div className="toolbar"><input className="search wide" placeholder="Enter mobile number or application ID" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      {q && !apps.length && <Empty>No application found for “{q}”.</Empty>}
-      {apps.map((a) => {
-        const dl = deadlineInfo(a);
-        return (
-          <div className="track" key={a.application_id}>
-            <div className="review-head">
-              <Avatar id={a.farmer_id} gender={a.gender} photo={a.photo} size={56} />
-              <div style={{ flex: 1 }}><h3>{a.full_name} · #{a.application_id}</h3><div className="muted">{a.scheme_name} · {inr(a.amount_requested)} · {a.bank_name}, {a.branch_name}</div></div>
-              <StatusPill status={a.status} />
-            </div>
-            <ol className="timeline">
-              <li className="done"><b>Application submitted</b><span>{fmtDate(a.applied_on)}</span></li>
-              <li className="done"><b>Assessed by risk model</b><span>{a.risk_band === 'High' ? 'Priority applicant under scheme guidelines' : 'Standard processing'}</span></li>
-              <li className={a.status === 'Pending' ? 'now' : 'done'}><b>Bank review</b><span>Decision due by {fmtDate(a.deadline)} · <Tone tone={dl.tone}>{dl.label}</Tone></span></li>
-              <li className={a.status === 'Pending' ? '' : a.status === 'Approved' ? 'done ok' : 'done bad'}>
-                <b>{a.status === 'Pending' ? 'Decision' : a.status === 'Approved' ? `Loan granted: ${inr(a.sanctioned_amount)}` : 'Loan rejected'}</b>
-                <span>{a.status === 'Pending' ? 'Awaiting bank' : `${fmtDate(a.decided_on)} · “${a.reason}”`}</span>
-              </li>
-            </ol>
-          </div>
-        );
-      })}
-    </Section>
+    <div className="form-grid">
+      <F label="Government scheme">
+        <select value={form.scheme_id} onChange={(e) => { const s = Number(e.target.value); setForm((f) => ({ ...f, scheme_id: s, purpose: PURPOSE[s], tenure_months: TENURE[s] })); }}>
+          {schemes.map((s) => <option key={s.scheme_id} value={s.scheme_id}>{s.scheme_name} ({s.scheme_code})</option>)}
+        </select>
+      </F>
+      <div className="scheme-info">
+        Scheme allows up to <b>{inr(scheme.max_amount)}</b> · {scheme.interest_rate}% p.a. · <b>{scheme.govt_guarantee_pct}% backed by government</b> · bank must decide within <b>{scheme.sla_days} days</b>
+      </div>
+      <F label="Loan amount (₹)" hint={`You can request up to ${inr(cap)} (the lower of the scheme maximum and your remaining credit limit)`}>
+        <input type="number" min={1000} max={cap} step={1000} value={form.amount_requested} onChange={(e) => set('amount_requested', e.target.value)} className={amt > cap ? 'invalid' : ''} />
+      </F>
+      <F label="Purpose"><input value={form.purpose} onChange={(e) => set('purpose', e.target.value)} /></F>
+      <F label="Tenure (months)"><input type="number" min={6} value={form.tenure_months} onChange={(e) => set('tenure_months', e.target.value)} /></F>
+      <F label="Bank"><select value={form.bank_id} onChange={(e) => setForm((f) => ({ ...f, bank_id: e.target.value, branch_id: '' }))}><option value="">Select bank…</option>{bankOpts.map((b) => <option key={b.bank_id} value={b.bank_id}>{b.bank_name}</option>)}</select></F>
+      <F label="Branch"><select value={form.branch_id} onChange={(e) => set('branch_id', e.target.value)} disabled={!form.bank_id}><option value="">Select branch…</option>{branchOpts.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>)}</select></F>
+      <div className="span-2">
+        <h4 className="sub">Crops to be grown with this loan</h4>
+        <table className="tbl form-tbl">
+          <thead><tr><th>Crop</th><th>Area (acres)</th><th /></tr></thead>
+          <tbody>
+            {form.crops.map((c, i) => (
+              <tr key={i}>
+                <td><select value={c.crop_id} onChange={(e) => listSet(i, 'crop_id', e.target.value)}>{crops.map((x) => <option key={x.crop_id} value={x.crop_id}>{x.crop_name} · {x.season}</option>)}</select></td>
+                <td><input type="number" step="0.1" value={c.area_acres} onChange={(e) => listSet(i, 'area_acres', e.target.value)} /></td>
+                <td><button className="btn ghost sm" onClick={() => setForm((f) => ({ ...f, crops: f.crops.filter((_, j) => j !== i) }))}>Remove</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <button className="btn sm" onClick={() => setForm((f) => ({ ...f, crops: [...f.crops, { crop_id: 2, area_acres: '' }] }))}>+ Add crop</button>
+      </div>
+    </div>
   );
 }
 
-export default function FarmerView() {
-  const [tab, setTab] = useState('apply');
+// Same checks for both flows. The database trigger enforces the credit limit again on insert.
+function validateLoan(form, available) {
+  const scheme = one('SELECT * FROM scheme WHERE scheme_id = :s', { ':s': Number(form.scheme_id) });
+  const amt = Number(form.amount_requested);
+  if (!(amt > 0)) return 'Enter the loan amount.';
+  if (amt < MIN_LOAN) return `The minimum loan is ${inr(MIN_LOAN)}.`;
+  if (amt > scheme.max_amount) return `The maximum under ${scheme.scheme_code} is ${inr(scheme.max_amount)}.`;
+  if (amt > available) return `This is above your remaining credit limit of ${inr(Math.max(available, 0))}. Your pending and approved loans together cannot exceed your credit limit.`;
+  if (!form.branch_id) return 'Choose a bank and branch.';
+  if (!form.crops.length) return 'Add at least one crop.';
+  if (new Set(form.crops.map((c) => String(c.crop_id))).size !== form.crops.length) return 'Each crop can be listed once.';
+  if (form.crops.some((c) => !(Number(c.area_acres) > 0))) return 'Enter the area for each crop.';
+  return '';
+}
+
+// ---------- Credit limit card ----------
+function CreditCard({ credit }) {
+  const { multiple, ceiling } = creditSettings();
+  const usedPct = credit.credit_limit ? Math.min(100, (credit.used / credit.credit_limit) * 100) : 100;
+  const full = credit.available < MIN_LOAN;
+  return (
+    <div className={`credit-card ${full ? 'full' : ''}`}>
+      <div className="credit-top">
+        <div><div className="kpi-label">Credit limit</div><div className="credit-big">{inr(credit.credit_limit)}</div></div>
+        <div><div className="kpi-label">Used (pending + approved)</div><div className="credit-mid">{inr(credit.used)}</div></div>
+        <div><div className="kpi-label">Available to apply</div><div className={`credit-mid ${full ? 'c-bad' : 'c-ok'}`}>{inr(Math.max(credit.available, 0))}</div></div>
+      </div>
+      <div className="credit-bar"><span style={{ width: `${usedPct}%` }} /></div>
+      <div className="muted small">
+        You can hold several loans, but together they must stay within your limit: {multiple} × your annual income, up to {inr(ceiling)}.
+        Rejected applications do not count.
+      </div>
+    </div>
+  );
+}
+
+// ---------- My loan applications ----------
+function MyApplications({ farmerId }) {
+  const v = useDbVersion();
+  const apps = useMemo(() => farmerApplications(farmerId), [farmerId, v]);
+  if (!apps.length) return <Empty>You have no loan applications yet.</Empty>;
+  return apps.map((a) => {
+    const dl = deadlineInfo(a);
+    const counts = a.status === 'Approved' ? `${inr(a.sanctioned_amount)} counts toward your limit`
+      : a.status === 'Pending' ? `${inr(a.amount_requested)} held against your limit while pending` : 'Does not count toward your limit';
+    return (
+      <div className="track" key={a.application_id}>
+        <div className="review-head">
+          <div style={{ flex: 1 }}>
+            <h3>Application #{a.application_id} · {a.scheme_code}</h3>
+            <div className="muted">{a.scheme_name} · {inr(a.amount_requested)} · {a.bank_name}, {a.branch_name}</div>
+            <div className="small muted">{counts}</div>
+          </div>
+          <StatusPill status={a.status} />
+        </div>
+        <ol className="timeline">
+          <li className="done"><b>Application submitted</b><span>{fmtDate(a.applied_on)}</span></li>
+          <li className="done"><b>Assessed by risk model</b><span>{a.risk_band === 'High' ? 'Priority applicant under scheme guidelines' : 'Standard processing'}</span></li>
+          <li className={a.status === 'Pending' ? 'now' : 'done'}><b>Bank review</b><span>Decision due by {fmtDate(a.deadline)} · <Tone tone={dl.tone}>{dl.label}</Tone></span></li>
+          <li className={a.status === 'Pending' ? '' : a.status === 'Approved' ? 'done ok' : 'done bad'}>
+            <b>{a.status === 'Pending' ? 'Decision' : a.status === 'Approved' ? `Loan granted: ${inr(a.sanctioned_amount)}` : 'Loan rejected'}</b>
+            <span>{a.status === 'Pending' ? 'Awaiting bank' : `${fmtDate(a.decided_on)} · “${a.reason}”`}</span>
+          </li>
+        </ol>
+      </div>
+    );
+  });
+}
+
+// ---------- Apply for a new loan (signed-in farmer) ----------
+const MIN_LOAN = 10000;   // below this, a farmer's remaining limit counts as used up
+const blankLoan = () => ({ scheme_id: 1, amount_requested: '', purpose: PURPOSE[1], tenure_months: 12, bank_id: '', branch_id: '', crops: [{ crop_id: 1, area_acres: '' }] });
+
+function NewLoan({ farmer, credit, onDone }) {
+  const [form, setForm] = useState(blankLoan);
+  const [err, setErr] = useState('');
+  if (credit.available < MIN_LOAN) {
+    return (
+      <div className="callout warn">
+        <b>You have used your credit limit of {inr(credit.credit_limit)}.</b> Only {inr(Math.max(credit.available, 0))} is left, below the
+        minimum loan of {inr(MIN_LOAN)}. You can apply again if a pending application is rejected, or after an existing loan is repaid.
+      </div>
+    );
+  }
+  function submit() {
+    const e = validateLoan(form, credit.available);
+    setErr(e);
+    if (e) return;
+    try { onDone(submitLoan(farmer.farmer_id, form)); } catch (x) { setErr(String(x.message || x)); }
+  }
+  return (
+    <div>
+      <p className="muted">Your land, livestock, income and existing loans are already on file, so only the new loan is needed here.</p>
+      <LoanFields form={form} setForm={setForm} regionId={farmer.region_id} available={credit.available} />
+      {err && <div className="callout bad">{err}</div>}
+      <div className="row-end"><button className="btn primary" onClick={submit}>Submit application</button></div>
+    </div>
+  );
+}
+
+function Submitted({ done, onTrack, onAgain }) {
+  return (
+    <div className="success">
+      <div className="success-icon">✓</div>
+      <h2>Application #{done.appId} submitted</h2>
+      <p className="muted">Saved and scored by the Random Forest risk model. The branch must decide by <b>{fmtDate(done.deadline)}</b>.</p>
+      <div className="success-risk">
+        Assessment: <b>{done.band === 'High' ? 'Priority applicant (high need)' : done.band === 'Medium' ? 'Standard review' : 'Low risk'}</b>
+        <span className="muted small"> · model score {done.score}/100</span>
+      </div>
+      <div className="row-gap center">
+        <button className="btn primary" onClick={onTrack}>See my applications</button>
+        {onAgain && <button className="btn ghost" onClick={onAgain}>Apply for another loan</button>}
+      </div>
+    </div>
+  );
+}
+
+export default function FarmerView({ farmerId }) {
+  const v = useDbVersion();
+  const farmer = useMemo(() => one(`SELECT f.*, r.region_name FROM farmer f JOIN region r ON r.region_id = f.region_id
+      WHERE f.farmer_id = :f`, { ':f': farmerId }), [farmerId]);
+  const credit = useMemo(() => farmerCredit(farmerId), [farmerId, v]);
+  const count = useMemo(() => one('SELECT COUNT(*) AS n FROM loan_application WHERE farmer_id = :f', { ':f': farmerId }).n, [farmerId, v]);
+  const [tab, setTab] = useState('apps');
   const [done, setDone] = useState(null);
-  const [trackId, setTrackId] = useState('');
+  if (!farmer) return null;
+  return (
+    <div>
+      <div className="page-head farmer-head">
+        <Avatar id={farmer.farmer_id} gender={farmer.gender} photo={farmer.photo} size={72} ring />
+        <div style={{ flex: 1 }}>
+          <div className="eyebrow">Kisan portal · {fmtFarmerId(farmer.farmer_id)}</div>
+          <h1>Namaste, {farmer.full_name}</h1>
+          <p className="muted">{farmer.village}, {farmer.region_name} · annual income {inr(farmer.annual_income)}</p>
+        </div>
+      </div>
+      <CreditCard credit={credit} />
+      <div className="choice-row">
+        <button className={`choice ${tab === 'apps' ? 'on' : ''}`} onClick={() => { setTab('apps'); setDone(null); }}>
+          <span className="choice-icon">📄</span><b>My loan applications</b><span>{count} application{count === 1 ? '' : 's'} · see status and the bank’s reason</span>
+        </button>
+        <button className={`choice ${tab === 'apply' ? 'on' : ''}`} onClick={() => { setTab('apply'); setDone(null); }}>
+          <span className="choice-icon">➕</span><b>Apply for a new loan</b><span>{credit.available < MIN_LOAN ? 'Credit limit used up' : `up to ${inr(credit.available)} available within your limit`}</span>
+        </button>
+      </div>
+      <Section title={tab === 'apps' ? 'My loan applications' : 'Apply for a new loan'}>
+        {tab === 'apps' && <MyApplications farmerId={farmerId} />}
+        {tab === 'apply' && !done && <NewLoan farmer={farmer} credit={credit} onDone={setDone} />}
+        {tab === 'apply' && done && <Submitted done={done} onTrack={() => { setDone(null); setTab('apps'); }} onAgain={() => setDone(null)} />}
+      </Section>
+    </div>
+  );
+}
+
+// ---------- New farmer: register + first loan ----------
+export function RegisterView() {
+  const [done, setDone] = useState(null);
   return (
     <div>
       <div className="page-head">
         <div>
-          <div className="eyebrow">Kisan portal</div>
-          <h1>Apply for a farm loan, digitally</h1>
-          <p className="muted">One form instead of paper forms at every bank. Your application goes straight to the branch you choose, with a fixed deadline the government tracks.</p>
+          <div className="eyebrow">Kisan portal · new farmer</div>
+          <h1>Register and apply for your first loan</h1>
+          <p className="muted">One form instead of paper forms at every bank. You get a Farmer ID to sign in with, track your applications and apply again later.</p>
         </div>
+        <button className="btn ghost" onClick={() => { window.location.hash = '/'; }}>← Back to sign in</button>
       </div>
-      <Tabs value={tab} onChange={(t) => { setTab(t); setDone(null); }} tabs={[{ key: 'apply', label: 'New application' }, { key: 'track', label: 'Track application' }]} />
-      {tab === 'apply' && !done && <ApplyForm onDone={setDone} />}
-      {tab === 'apply' && done && (
+      {!done && <ApplyForm onDone={(d) => { signInFarmer(d.farmerId); setDone(d); }} />}
+      {done && (
         <Section>
           <div className="success">
             <div className="success-icon">✓</div>
-            <h2>Application #{done.appId} submitted</h2>
-            <p className="muted">Saved to the database and scored by the Random Forest risk model. The branch must decide by <b>{fmtDate(done.deadline)}</b>.</p>
-            <div className="success-risk">
-              Assessment: <b>{done.band === 'High' ? 'Priority applicant (high need)' : done.band === 'Medium' ? 'Standard review' : 'Low risk'}</b>
-              <span className="muted small"> · model score {done.score}/100</span>
-            </div>
-            <div className="row-gap center">
-              <button className="btn primary" onClick={() => { setTrackId(String(done.appId)); setDone(null); setTab('track'); }}>Track this application</button>
-              <button className="btn ghost" onClick={() => setDone(null)}>New application</button>
-            </div>
+            <h2>Welcome! Your Farmer ID is {fmtFarmerId(done.farmerId)}</h2>
+            <p className="muted">Keep this ID to sign in. Application #{done.appId} was saved and the branch must decide by <b>{fmtDate(done.deadline)}</b>.</p>
+            <button className="btn primary" onClick={() => { window.location.hash = '/farmer'; }}>Go to my portal →</button>
           </div>
         </Section>
       )}
-      {tab === 'track' && <Track key={trackId} initial={trackId} />}
     </div>
   );
 }

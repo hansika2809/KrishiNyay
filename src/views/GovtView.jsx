@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { query } from '../db.js';
+import { query, one } from '../db.js';
 import { bankSummary, listApplications, regionSummary } from '../queries.js';
 import { pct, inrShort, useDbVersion, todayISO } from '../util.js';
 import { Kpi, Tabs, Drawer, Bar, Section, Tone } from '../components/ui.jsx';
@@ -92,10 +92,12 @@ function BankDetail({ region, bank, onBack }) {
   );
 }
 
-export default function GovtView() {
+export default function GovtView({ officialId }) {
   const v = useDbVersion();
-  const regions = useMemo(() => regionSummary(), [v]);
-  const [regionId, setRegionId] = useState(1);
+  const official = useMemo(() => one('SELECT * FROM govt_official WHERE official_id = :g', { ':g': officialId }), [officialId]);
+  const scoped = official?.region_id || null;   // district officials see only their district
+  const regions = useMemo(() => regionSummary().filter((r) => !scoped || r.region_id === scoped), [v, scoped]);
+  const [regionId, setRegionId] = useState(scoped || 1);
   const [bankId, setBankId] = useState(null);
   const region = regions.find((r) => r.region_id === regionId);
   const banks = useMemo(() => bankSummary(regionId), [regionId, v]);
@@ -113,13 +115,13 @@ export default function GovtView() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Department of Agriculture · Government of Uttar Pradesh</div>
-          <h1>Farm Credit Monitoring Dashboard</h1>
+          <h1>{scoped ? `Farm Credit Monitoring · ${regions[0]?.region_name}` : 'Farm Credit Monitoring Dashboard'}</h1>
           <p className="muted">Track how banks handle government-backed farm loans: who gets approved, who is rejected and why, and which applications are stuck past their deadline.</p>
         </div>
       </div>
 
       <div className="kpis">
-        <Kpi label="Applications (UP)" value={state.total.toLocaleString('en-IN')} sub={`${regions.length} districts`} />
+        <Kpi label={scoped ? 'Applications (district)' : 'Applications (UP)'} value={state.total.toLocaleString('en-IN')} sub={scoped ? official.designation : `${regions.length} districts`} />
         <Kpi label="Accepted" value={state.approved} sub={`${pct(state.approved, state.total)}% of all`} tone="ok" />
         <Kpi label="Pending" value={state.pending} sub={`${state.overdue} past deadline`} tone="warn" />
         <Kpi label="Rejected" value={state.rejected} sub={`${pct(state.rejected, state.total)}% of all`} tone="bad" />
@@ -129,7 +131,7 @@ export default function GovtView() {
       <Section title="Choose a region" right={
         <label className="field-inline big">
           <span>District</span>
-          <select value={regionId} onChange={(e) => { setRegionId(Number(e.target.value)); setBankId(null); }}>
+          <select value={regionId} disabled={!!scoped} onChange={(e) => { setRegionId(Number(e.target.value)); setBankId(null); }}>
             {regions.map((r) => <option key={r.region_id} value={r.region_id}>{r.region_name} ({r.division} division)</option>)}
           </select>
         </label>
@@ -149,6 +151,7 @@ export default function GovtView() {
         </div>
       </Section>
 
+      {!scoped && (
       <Section title="All districts at a glance" right={<span className="muted small">Click a row to switch region</span>}>
         <div className="tbl-wrap">
           <table className="tbl tbl-click">
@@ -169,6 +172,7 @@ export default function GovtView() {
           </table>
         </div>
       </Section>
+      )}
     </div>
   );
 }
