@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DATA = ROOT / "public" / "data"
 SEED_DATE = dt.date(2026, 11, 19)          # app shifts all dates so "today" == this date
 LAND_VALUE_PER_ACRE = 600_000               # notional collateral value of owned land (Rs)
-MODEL_VERSION = "rf-v2"
+MODEL_VERSION = "rf-1"
 
 random.seed(7)
 rng = np.random.default_rng(7)
