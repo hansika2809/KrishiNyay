@@ -1,4 +1,4 @@
-// Random Forest risk model (v2). 100 trees are trained offline in Python
+// Random Forest risk model. 100 trees are trained offline in Python
 // (scikit-learn, ml/generate_and_train_rf.py) and exported to model.json in a
 // compact columnar form: per tree f=feature (-1 = leaf), t=threshold, l/r=children,
 // p=share of defaulters at that node. Scoring runs fully in the browser.
@@ -97,40 +97,3 @@ export function unitOf(key) {
   return MODEL.features.find((f) => f.key === key)?.unit;
 }
 
-// v1 single decision tree (kept in model.json for side-by-side comparison only).
-export function predictV1(features) {
-  const t = MODEL.dt_tree;
-  if (!t) return null;
-  const x = MODEL.features.map((fd) => features[fd.key]);
-  let i = 0;
-  const path = [];
-  while (t.f[i] !== -1) {
-    const fd = MODEL.features[t.f[i]];
-    const left = x[t.f[i]] <= t.t[i];
-    path.push({ label: fd.label, unit: fd.unit, threshold: t.t[i], left, value: x[t.f[i]] });
-    i = left ? t.l[i] : t.r[i];
-  }
-  return { score: Math.round(t.p[i] * 100), path };
-}
-
-export const bandOf = (score) => (score >= MODEL.bands.High ? 'High' : score >= MODEL.bands.Medium ? 'Medium' : 'Low');
-
-// Same feature engineering as computeFeatures(), but from raw form values (what-if simulator).
-export function featuresFromInputs(v) {
-  const total = Math.max(v.total_land, 0.01);
-  const owned = Math.min(v.owned_land, total);
-  const inc = Math.max(v.income, 1);
-  return {
-    total_land_acres: total,
-    owned_land_acres: owned,
-    irrigated_share: v.irrigated_pct / 100,
-    livestock_value: v.livestock_value,
-    annual_income: v.income,
-    existing_outstanding: v.outstanding,
-    max_overdue_months: v.overdue_months,
-    loan_to_income: v.loan / inc,
-    debt_to_income: v.outstanding / inc,
-    collateral_cover: (owned * MODEL.land_value_per_acre + v.livestock_value) / Math.max(v.loan, 1),
-    family_size: v.family_size,
-  };
-}

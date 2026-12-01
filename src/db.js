@@ -12,7 +12,7 @@ const listeners = new Set();
 
 const IDB_NAME = 'krishinyay';
 const IDB_STORE = 'db';
-const IDB_KEY = 'main-v3-rf'; // bump when seed data changes
+const IDB_KEY = 'main-v4-rf'; // bump when seed data changes
 
 function idb() {
   return new Promise((resolve, reject) => {

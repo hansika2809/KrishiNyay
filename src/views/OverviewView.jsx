@@ -29,10 +29,9 @@ const go = (r) => { window.location.hash = '/' + r; };
 export default function OverviewView() {
   const s = useLiveStats();
   const m = getModel();
-  const c = m.comparison;
+  const mt = m.metrics;
   const hiRate = s.high_appr / Math.max(s.high_dec, 1);
   const loRate = s.low_appr / Math.max(s.low_dec, 1);
-  const relDrop = (c.dt.bad_rate_at_approval - c.rf.bad_rate_at_approval) / c.dt.bad_rate_at_approval;
 
   return (
     <div className="ov">
@@ -46,7 +45,7 @@ export default function OverviewView() {
         </p>
         <div className="row-gap">
           <button className="btn primary" onClick={() => go('govt')}>Open the government dashboard →</button>
-          <button className="btn ghost-light" onClick={() => go('model')}>See the risk model results</button>
+          <button className="btn ghost-light" onClick={() => go('farmer')}>Try a farmer application</button>
         </div>
       </section>
 
@@ -69,14 +68,13 @@ export default function OverviewView() {
         </section>
         <section className="ov-col ov-col-result">
           <div className="ov-step">3 · The result</div>
-          <div className="ov-big">{pc(c.dt.bad_rate_at_approval)} → <b>{pc(c.rf.bad_rate_at_approval)}</b></div>
-          <div className="small">defaulters among approved loans at the same {pc(m.approval_rate, 0)} approval rate: <b>{Math.round(relDrop * 100)}% fewer bad loans</b> after moving from one decision tree to a Random Forest.</div>
+          <div className="ov-big">{pc(mt.default_rate)} → <b>{pc(mt.bad_rate_at_approval)}</b></div>
+          <div className="small">defaulters among approved loans when a bank approves its {pc(m.approval_rate, 0)} lowest-risk applicants, versus approving the same number without a score. Tested on {mt.test_rows.toLocaleString('en-IN')} farmers the model never saw.</div>
           <div className="ov-mini">
-            <span>Defaulters caught <b>{pc(c.dt.recall, 0)} → {pc(c.rf.recall, 0)}</b></span>
-            <span>ROC-AUC <b>{c.dt.roc_auc.toFixed(3)} → {c.rf.roc_auc.toFixed(3)}</b></span>
-            <span>Accuracy <b>{pc(c.dt.accuracy)} → {pc(c.rf.accuracy)}</b></span>
+            <span>Defaulters caught before lending <b>{pc(mt.recall)}</b></span>
+            <span>Ranking quality (ROC-AUC) <b>{mt.roc_auc.toFixed(3)}</b></span>
+            <span>Accuracy <b>{pc(mt.accuracy)}</b> <span className="muted">(best possible on this data {pc(mt.ceiling_accuracy)})</span></span>
           </div>
-          <button className="link" onClick={() => go('model')}>Full comparison →</button>
         </section>
       </div>
 
@@ -91,7 +89,7 @@ export default function OverviewView() {
       </section>
 
       <section className="card">
-        <div className="card-head"><h3>Walk through it: one loan, three users</h3><span className="muted small">suggested demo order, about 4 minutes</span></div>
+        <div className="card-head"><h3>Walk through it: one loan, three users</h3><span className="muted small">suggested demo order, about 3 minutes</span></div>
         <div className="journey">
           <button className="jcard" onClick={() => go('farmer')}>
             <span className="jnum">1</span><span className="jicon">🌾</span>
@@ -107,11 +105,6 @@ export default function OverviewView() {
             <span className="jnum">3</span><span className="jicon">🏛️</span>
             <b>Government monitors</b>
             <span>Pick a district and see which banks avoid high-risk farmers or miss deadlines. Send a notice in one click.</span>
-          </button>
-          <button className="jcard" onClick={() => go('model')}>
-            <span className="jnum">4</span><span className="jicon">📈</span>
-            <b>Model v1 → v2</b>
-            <span>Decision Tree vs Random Forest on {m.metrics.test_rows.toLocaleString('en-IN')} unseen farmers, plus a live what-if simulator.</span>
           </button>
         </div>
       </section>

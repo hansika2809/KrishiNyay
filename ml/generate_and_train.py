@@ -1,15 +1,15 @@
 """
-KrishiNyay - synthetic data generation + Decision Tree risk model.
+KrishiNyay - synthetic data generation + Random Forest risk model.
 
 Outputs
-  public/data/model.json   decision tree exported as JSON (used by the web app)
+  public/data/model.json   random forest exported as JSON (used by the web app)
   public/data/seed.sql     INSERT statements for every table (demo data, Uttar Pradesh)
-  ml/model_report.txt      accuracy, confusion matrix, feature importance, tree rules
+  ml/model_report.txt      accuracy, confusion matrix, feature importance
 
 All farmers, officers and decisions are SYNTHETIC. Bank behaviour is simulated
 to demonstrate the monitoring dashboard and does not describe any real bank.
 
-Run:  python ml/generate_and_train.py
+Run:  python ml/generate_and_train.py   (or: npm run train)
 """
 import json
 import math
@@ -18,15 +18,16 @@ import datetime as dt
 from pathlib import Path
 
 import numpy as np
-from sklearn.tree import DecisionTreeClassifier, export_text
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, roc_auc_score, confusion_matrix, classification_report
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.metrics import (accuracy_score, roc_auc_score, confusion_matrix, recall_score,
+                             precision_score, brier_score_loss)
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DATA = ROOT / "public" / "data"
 SEED_DATE = dt.date(2026, 11, 19)          # app shifts all dates so "today" == this date
 LAND_VALUE_PER_ACRE = 600_000               # notional collateral value of owned land (Rs)
-MODEL_VERSION = "dt-v1"
+MODEL_VERSION = "rf-v2"
 
 random.seed(7)
 rng = np.random.default_rng(7)
@@ -223,91 +224,131 @@ def true_default_prob(f):
 
 
 # ---------------------------------------------------------------- train model
+RF_PARAMS = dict(n_estimators=100, criterion="gini", max_depth=10, min_samples_leaf=20,
+                 max_features=0.5, bootstrap=True, oob_score=True, random_state=7, n_jobs=-1)
+APPROVAL_RATE = 0.70   # product metric: bank approves its 70% lowest-risk applicants
+
+
+def export_tree(est):
+    """Compact columnar export of one sklearn tree: f=feature (-1 = leaf), t=threshold,
+    l/r=children, p=share of defaulters at the node. p is kept for every node (not only
+    leaves) so the app can explain a score by how much each question moved it."""
+    t = est.tree_
+    leaf = t.children_left == -1
+    v = t.value[:, 0, :]
+    return dict(
+        f=[-1 if leaf[i] else int(t.feature[i]) for i in range(t.node_count)],
+        t=[0 if leaf[i] else round(float(t.threshold[i]), 4) for i in range(t.node_count)],
+        l=[int(x) for x in t.children_left], r=[int(x) for x in t.children_right],
+        p=[round(float(v[i, 1] / v[i].sum()), 4) for i in range(t.node_count)],
+    )
+
+
+def evaluate(y_true, prob):
+    pred = (prob >= 0.5).astype(int)
+    cm = confusion_matrix(y_true, pred)
+    approved = prob <= np.quantile(prob, APPROVAL_RATE)
+    curve = []   # approval rate -> share of defaulters among the approved
+    for a in np.arange(0.30, 0.951, 0.05):
+        c = np.quantile(prob, a)
+        curve.append([round(float(a), 2), round(float(y_true[prob <= c].mean()), 4)])
+    return dict(
+        accuracy=round(float(accuracy_score(y_true, pred)), 4),
+        roc_auc=round(float(roc_auc_score(y_true, prob)), 4),
+        recall=round(float(recall_score(y_true, pred)), 4),        # defaulters caught
+        precision=round(float(precision_score(y_true, pred)), 4),  # flagged who really default
+        brier=round(float(brier_score_loss(y_true, prob)), 4),
+        bad_rate_at_approval=round(float(y_true[approved].mean()), 4),
+        confusion=cm.tolist(),
+        approval_curve=curve,
+    )
+
+
 def train():
     zones = [r[3] for r in REGIONS]
-    rows, y = [], []
-    for _ in range(8000):
+    N_SAMPLES = 15000
+    rows, y, truth = [], [], []
+    for _ in range(N_SAMPLES):
         f = features(make_profile(random.choice(zones)))
         rows.append([f[k] for k, _, _ in FEATURES])
-        y.append(int(rng.random() < true_default_prob(f)))
-    X, y = np.array(rows), np.array(y)
-    Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=.25, random_state=7, stratify=y)
-    clf = DecisionTreeClassifier(criterion="gini", max_depth=5, min_samples_leaf=90, random_state=7)
-    clf.fit(Xtr, ytr)
-    pred, prob = clf.predict(Xte), clf.predict_proba(Xte)[:, 1]
+        pt = true_default_prob(f)
+        truth.append(pt)
+        y.append(int(rng.random() < pt))
+    X, y, truth = np.array(rows), np.array(y), np.array(truth)
+    Xtr, Xte, ytr, yte, _, tte = train_test_split(X, y, truth, test_size=.25, random_state=7, stratify=y)
 
-    t = clf.tree_
-    nodes = []
-    for i in range(t.node_count):
-        v = t.value[i][0]
-        nodes.append(dict(
-            id=i,
-            feature=int(t.feature[i]) if t.children_left[i] != -1 else -1,
-            threshold=round(float(t.threshold[i]), 4) if t.children_left[i] != -1 else None,
-            left=int(t.children_left[i]), right=int(t.children_right[i]),
-            samples=int(t.n_node_samples[i]),
-            p_default=round(float(v[1] / v.sum()), 4),
-            gini=round(float(t.impurity[i]), 4),
-        ))
+    rf = RandomForestClassifier(**RF_PARAMS).fit(Xtr, ytr)
+    m = evaluate(yte, rf.predict_proba(Xte)[:, 1])
+    m["oob_score"] = round(float(rf.oob_score_), 4)
+    m["cv_roc_auc"] = round(float(cross_val_score(RandomForestClassifier(**{**RF_PARAMS, "oob_score": False}),
+                                                  X, y, cv=5, scoring="roc_auc").mean()), 4)
+    # "Oracle" = the hidden formula that generated the synthetic labels: the best any model could do.
+    m["ceiling_accuracy"] = round(float(accuracy_score(yte, tte >= .5)), 4)
+    m["ceiling_roc_auc"] = round(float(roc_auc_score(yte, tte)), 4)
+    m.update(train_rows=int(len(ytr)), test_rows=int(len(yte)), default_rate=round(float(y.mean()), 4))
+
     names = [k for k, _, _ in FEATURES]
     model = dict(
-        model_version=MODEL_VERSION, algorithm="CART Decision Tree (Gini), scikit-learn",
-        max_depth=5, min_samples_leaf=90, land_value_per_acre=LAND_VALUE_PER_ACRE,
+        model_version=MODEL_VERSION,
+        algorithm=f"Random Forest ({RF_PARAMS['n_estimators']} trees, Gini), scikit-learn",
+        n_estimators=RF_PARAMS["n_estimators"], max_depth=RF_PARAMS["max_depth"],
+        min_samples_leaf=RF_PARAMS["min_samples_leaf"], max_features=RF_PARAMS["max_features"],
+        land_value_per_acre=LAND_VALUE_PER_ACRE,
         bands={"High": 55, "Medium": 30},
+        approval_rate=APPROVAL_RATE,
         features=[dict(key=k, label=l, unit=u) for k, l, u in FEATURES],
-        feature_importance={n: round(float(w), 4) for n, w in zip(names, clf.feature_importances_)},
-        metrics=dict(train_rows=int(len(ytr)), test_rows=int(len(yte)),
-                     accuracy=round(float(accuracy_score(yte, pred)), 4),
-                     roc_auc=round(float(roc_auc_score(yte, prob)), 4),
-                     default_rate=round(float(y.mean()), 4)),
-        nodes=nodes,
+        feature_importance={n: round(float(w), 4) for n, w in zip(names, rf.feature_importances_)},
+        metrics=m,
+        trees=[export_tree(e) for e in rf.estimators_],
     )
+
+    params = {k: v for k, v in RF_PARAMS.items() if k != "n_jobs"}
     report = [
-        "KrishiNyay decision tree report", "=" * 40,
-        f"Training rows: {len(ytr)}  Test rows: {len(yte)}  Default rate: {y.mean():.3f}",
-        f"Accuracy: {model['metrics']['accuracy']}  ROC-AUC: {model['metrics']['roc_auc']}",
-        "Confusion matrix (rows=actual 0/1, cols=predicted 0/1):",
-        str(confusion_matrix(yte, pred)), "", classification_report(yte, pred), "",
+        "KrishiNyay risk model report: Random Forest", "=" * 44,
+        f"Parameters: {params}",
+        f"Training rows {len(ytr)}  Test rows {len(yte)}  Default rate {y.mean():.3f}", "",
+        f"Accuracy {m['accuracy']:.4f}  ROC-AUC {m['roc_auc']:.4f}  Recall (defaulters caught) {m['recall']:.4f}  "
+        f"Precision {m['precision']:.4f}  Brier {m['brier']:.4f}",
+        f"Defaulters among approved at {APPROVAL_RATE:.0%} approval: {m['bad_rate_at_approval']:.2%} "
+        f"(vs {y.mean():.2%} if approved without a score)",
+        f"Confusion (rows actual 0/1, cols predicted 0/1): {m['confusion']}",
+        f"Out-of-bag accuracy {m['oob_score']:.4f}   5-fold CV ROC-AUC {m['cv_roc_auc']:.4f}",
+        f"Best possible on this synthetic data (hidden formula): accuracy {m['ceiling_accuracy']:.4f}  ROC-AUC {m['ceiling_roc_auc']:.4f}", "",
         "Feature importance:",
         *[f"  {n:24s} {w:.3f}" for n, w in sorted(model["feature_importance"].items(), key=lambda x: -x[1])],
-        "", "Tree rules:", export_text(clf, feature_names=names, show_weights=False),
     ]
     (ROOT / "ml" / "model_report.txt").write_text("\n".join(report), encoding="utf-8")
-    (OUT_DATA / "model.json").write_text(json.dumps(model, indent=1), encoding="utf-8")
-    print("\n".join(report[:6]))
+    (OUT_DATA / "model.json").write_text(json.dumps(model, separators=(",", ":")), encoding="utf-8")
+    print("\n".join(report))
     return model
 
 
-def fmt_val(v, unit):
-    if unit == "inr":
-        return f"Rs {v:,.0f}"
-    if unit == "pct":
-        return f"{v * 100:.0f}%"
-    if unit == "x":
-        return f"{v:.2f}x"
-    if unit == "acres":
-        return f"{v:.2f} acres"
-    if unit == "months":
-        return f"{v:.1f} months"
-    return f"{v:.1f}"
-
-
 def score(model, f):
-    nodes, feats = model["nodes"], model["features"]
-    i, path = 0, []
-    while nodes[i]["feature"] != -1:
-        n = nodes[i]
-        fd = feats[n["feature"]]
-        v = f[fd["key"]]
-        go_left = v <= n["threshold"]
-        path.append(dict(feature=fd["key"], label=fd["label"], value=round(v, 4),
-                         op="<=" if go_left else ">", threshold=n["threshold"],
-                         text=f"{fd['label']} {'≤' if go_left else '>'} {fmt_val(n['threshold'], fd['unit'])}"
-                              f" (applicant: {fmt_val(v, fd['unit'])})"))
-        i = n["left"] if go_left else n["right"]
-    s = int(round(nodes[i]["p_default"] * 100))
+    """Average the leaf default-share over all trees (same as predict_proba) and split the
+    score into per-feature contributions: each time a tree asks about a feature, the change
+    in default-share from parent to child is credited to that feature.
+    base + sum(contributions) == score, so the reasons always add up."""
+    feats = model["features"]
+    trees = model["trees"]
+    n = len(trees)
+    contrib = [0.0] * len(feats)
+    total = base = 0.0
+    for t in trees:
+        i = 0
+        base += t["p"][0]
+        while t["f"][i] != -1:
+            k = t["f"][i]
+            j = t["l"][i] if f[feats[k]["key"]] <= t["t"][i] else t["r"][i]
+            contrib[k] += t["p"][j] - t["p"][i]
+            i = j
+        total += t["p"][i]
+    s = int(round(total / n * 100))
     band = "High" if s >= model["bands"]["High"] else "Medium" if s >= model["bands"]["Medium"] else "Low"
-    return s, band, path
+    drivers = sorted(
+        (dict(feature=fd["key"], label=fd["label"], value=round(float(f[fd["key"]]), 4),
+              contrib=round(c / n * 100, 1)) for fd, c in zip(feats, contrib)),
+        key=lambda d: -abs(d["contrib"]))
+    return s, band, dict(kind="rf", base=round(base / n * 100, 1), drivers=drivers[:6])
 
 
 # ---------------------------------------------------------------- seed data

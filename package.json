@@ -7,8 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "train": "python ml/generate_and_train_rf.py",
-    "train:dt": "python ml/generate_and_train.py"
+    "train": "python ml/generate_and_train.py"
   },
   "dependencies": {
     "react": "^18.3.1",

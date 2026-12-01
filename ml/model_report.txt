@@ -1,24 +1,15 @@
-KrishiNyay risk model report: Decision Tree (v1) vs Random Forest (v2)
-================================================================
+KrishiNyay risk model report: Random Forest
+============================================
+Parameters: {'n_estimators': 100, 'criterion': 'gini', 'max_depth': 10, 'min_samples_leaf': 20, 'max_features': 0.5, 'bootstrap': True, 'oob_score': True, 'random_state': 7}
 Training rows 11250  Test rows 3750  Default rate 0.296
 
---- Decision Tree v1 {'criterion': 'gini', 'max_depth': 5, 'min_samples_leaf': 90, 'random_state': 7} ---
-Accuracy 0.8643  ROC-AUC 0.9180  Recall (defaulters caught) 0.6670  Precision 0.8420  Brier 0.0994
-Defaulters among approved at 70% approval: 10.39%
-Confusion (rows actual 0/1, cols predicted 0/1): [[2500, 139], [370, 741]]
-
---- Random Forest v2 {'n_estimators': 100, 'criterion': 'gini', 'max_depth': 10, 'min_samples_leaf': 20, 'max_features': 0.5, 'bootstrap': True, 'oob_score': True, 'random_state': 7} ---
 Accuracy 0.8757  ROC-AUC 0.9317  Recall (defaulters caught) 0.7336  Precision 0.8274  Brier 0.0925
-Defaulters among approved at 70% approval: 8.91%
+Defaulters among approved at 70% approval: 8.91% (vs 29.62% if approved without a score)
 Confusion (rows actual 0/1, cols predicted 0/1): [[2469, 170], [296, 815]]
+Out-of-bag accuracy 0.8713   5-fold CV ROC-AUC 0.9324
+Best possible on this synthetic data (hidden formula): accuracy 0.8776  ROC-AUC 0.9334
 
-RF out-of-bag score 0.8713
-5-fold CV ROC-AUC: DT 0.9152  RF 0.9324
-Oracle ceiling (hidden formula): accuracy 0.8776  ROC-AUC 0.9334
-
-Change DT -> RF: accuracy +1.14pp, ROC-AUC +0.0137, recall +6.66pp, defaulters among approved -1.48pp
-
-Feature importance (Random Forest):
+Feature importance:
   collateral_cover         0.332
   loan_to_income           0.255
   owned_land_acres         0.147

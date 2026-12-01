@@ -200,7 +200,7 @@ export default function DataView() {
         <div>
           <div className="eyebrow">Under the hood</div>
           <h1>Database</h1>
-          <p className="muted">A normalised relational database (17 tables, 2 views) running as real SQLite in your browser, The risk model that scores each application has its own page: <a href="#/model">Risk Model</a>.</p>
+          <p className="muted">A normalised relational database (17 tables, 2 views) running as real SQLite in your browser. Every application is scored by a 100-tree Random Forest and the score, with its reasons, is stored in risk_assessment.</p>
         </div>
         <div className="row-gap">
           <button className="btn ghost sm" onClick={download}>⬇ Download .sqlite</button>
