@@ -205,7 +205,7 @@ export default function ModelView() {
           <p className="muted small chart-sub">If a bank approves its X% lowest-risk applicants, what share of them later default? Lower is better. The forest is lower at every rate.</p>
           <LineChart ariaLabel="Default rate among approved loans by approval rate, v1 vs v2"
             series={[{ ...V1, points: c.dt.approval_curve }, { ...V2, points: c.rf.approval_curve }]}
-            xDomain={[0.3, 0.95]} yDomain={[0, 0.2]} xTicks={13} yTicks={4}
+            xDomain={[0.3, 0.95]} yDomain={[0, Math.ceil(Math.max(...c.dt.approval_curve.map((p) => p[1]), ...c.rf.approval_curve.map((p) => p[1])) * 20) / 20]} xTicks={13} yTicks={4}
             xFmt={(x) => `${Math.round(x * 100)}%`} yFmt={(y) => `${(y * 100).toFixed(1)}%`}
             xLabel="Approval rate" yLabel="Defaulters among approved" />
         </section>
