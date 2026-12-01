@@ -329,7 +329,7 @@ export default function FarmerView() {
           <div className="success">
             <div className="success-icon">✓</div>
             <h2>Application #{done.appId} submitted</h2>
-            <p className="muted">Saved to the database and scored by the decision tree. The branch must decide by <b>{fmtDate(done.deadline)}</b>.</p>
+            <p className="muted">Saved to the database and scored by the Random Forest risk model. The branch must decide by <b>{fmtDate(done.deadline)}</b>.</p>
             <div className="success-risk">
               Assessment: <b>{done.band === 'High' ? 'Priority applicant (high need)' : done.band === 'Medium' ? 'Standard review' : 'Low risk'}</b>
               <span className="muted small"> · model score {done.score}/100</span>

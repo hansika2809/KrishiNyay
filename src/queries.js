@@ -96,7 +96,7 @@ export function applicationDetail(appId) {
     crops: query(`SELECT c.crop_name, c.season, ac.area_acres FROM application_crop ac
                     JOIN crop c ON c.crop_id = ac.crop_id WHERE ac.application_id = :id`, p),
     notices: query('SELECT * FROM govt_notice WHERE application_id = :id ORDER BY sent_on DESC', p),
-    path: app.decision_path ? JSON.parse(app.decision_path) : [],
+    explain: app.decision_path ? JSON.parse(app.decision_path) : null,
   };
 }
 
@@ -120,7 +120,7 @@ export function acknowledgeNotice(noticeId) {
 }
 
 // Farmer submits a new application: one transaction writes to 6 tables, then
-// the decision tree scores it and writes risk_assessment.
+// the Random Forest scores it and writes risk_assessment.
 export function submitApplication(form) {
   return transaction(() => {
     const t = todayISO();
@@ -155,7 +155,7 @@ export function submitApplication(form) {
     const result = predict(computeFeatures(farmerId, amount));
     run(`INSERT INTO risk_assessment (application_id, model_version, risk_score, risk_band, decision_path, assessed_on)
          VALUES (:a, :m, :s, :b, :p, :t)`,
-    { ':a': appId, ':m': getModel().model_version, ':s': result.score, ':b': result.band, ':p': JSON.stringify(result.path), ':t': t });
+    { ':a': appId, ':m': getModel().model_version, ':s': result.score, ':b': result.band, ':p': JSON.stringify(result.explain), ':t': t });
     return { appId, farmerId, ...result, deadline: addDays(t, scheme.sla_days) };
   });
 }

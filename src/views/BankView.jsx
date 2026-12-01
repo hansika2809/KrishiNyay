@@ -38,7 +38,7 @@ export default function BankView() {
         <div>
           <div className="eyebrow">Bank officer workspace</div>
           <h1>Loan Applications Queue</h1>
-          <p className="muted">Applications are scored by the decision-tree model. Under government-backed schemes, <b>high-risk farmers are served first</b>: the queue is sorted by risk score, highest on top.</p>
+          <p className="muted">Applications are scored by a Random Forest model (100 trees), each with its top reasons. Under government-backed schemes, <b>high-risk farmers are served first</b>: the queue is sorted by risk score, highest on top.</p>
         </div>
         <div className="login-box">
           <label className="field-inline">

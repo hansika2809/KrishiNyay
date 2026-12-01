@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 export function RiskBadge({ score, band, big = false }) {
   const cls = band === 'High' ? 'risk-high' : band === 'Medium' ? 'risk-med' : 'risk-low';
   return (
-    <span className={`risk ${cls} ${big ? 'risk-big' : ''}`} title={`Decision-tree risk score ${score}/100`}>
+    <span className={`risk ${cls} ${big ? 'risk-big' : ''}`} title={`Random Forest risk score ${score}/100`}>
       <b>{score}</b>
       <span>{band}</span>
     </span>

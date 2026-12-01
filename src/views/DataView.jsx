@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { query, rawExec, exportFile, resetDb } from '../db.js';
-import { getModel, fmtFeature } from '../model.js';
 import { useDbVersion } from '../util.js';
 import { Section, Tabs, Bar } from '../components/ui.jsx';
 
@@ -11,7 +10,7 @@ const TABLE_NOTES = {
   farmer: 'Applicant (one row per farmer)', land_holding: '1NF: one row per land plot',
   livestock_holding: 'Composite PK (farmer_id, animal_type_id)', existing_loan: '1NF: one row per existing loan',
   loan_application: 'One row per application', application_crop: 'Composite PK (application_id, crop_id)',
-  risk_assessment: 'Decision-tree output, 1:1 with application', loan_decision: 'Bank decision + reason, 1:0..1 with application',
+  risk_assessment: 'Random Forest output, 1:1 with application', loan_decision: 'Bank decision + reason, 1:0..1 with application',
   govt_notice: 'Government prompt to bank', app_meta: 'App settings',
 };
 
@@ -109,7 +108,7 @@ function NormalTab() {
       </div>
       <div className="nf-step">
         <div className="nf-tag ok">2NF: remove partial dependencies</div>
-        <p>Split the table. <span className="mono">livestock_holding</span> keeps only what depends on the <b>whole</b> key (head_count). <span className="mono">animal_type</span> stores each animal’s value <b>once</b>, so changing the valuation of a buffalo updates one row instead of hundreds.</p>
+        <p>Split the table. <span className="mono">livestock_holding</span> keeps only what depends on the <b>whole</b> key (head_count). <span className="mono">animal_type</span> stores each animal's value <b>once</b>, so changing the valuation of a buffalo updates one row instead of hundreds.</p>
         <div className="grid-2">
           <div><div className="mono small muted">livestock_holding (PK farmer_id + animal_type_id)</div><ResultTable columns={lh.columns} values={lh.values} /></div>
           <div><div className="mono small muted">animal_type (PK animal_type_id)</div><ResultTable columns={at.columns} values={at.values} /></div>
@@ -186,68 +185,6 @@ function ConsoleTab() {
   );
 }
 
-function TreeNode({ m, id, depth = 0 }) {
-  const n = m.nodes[id];
-  const [open, setOpen] = useState(depth < 2);
-  const score = Math.round(n.p_default * 100);
-  const band = score >= m.bands.High ? 'High' : score >= m.bands.Medium ? 'Medium' : 'Low';
-  if (n.feature === -1) {
-    return <div className={`tleaf risk-${band === 'High' ? 'high' : band === 'Medium' ? 'med' : 'low'}`}>Leaf · risk <b>{score}</b> ({band}) · {n.samples} farmers</div>;
-  }
-  const f = m.features[n.feature];
-  return (
-    <div className="tnode">
-      <button className="tq" onClick={() => setOpen(!open)}>
-        <span>{open ? '▾' : '▸'}</span> {f.label} ≤ <b>{fmtFeature(n.threshold, f.unit)}</b>?
-        <span className="muted small"> · {n.samples} farmers · gini {n.gini}</span>
-      </button>
-      {open && (
-        <div className="tkids">
-          <div><span className="tlabel yes">Yes</span><TreeNode m={m} id={n.left} depth={depth + 1} /></div>
-          <div><span className="tlabel no">No</span><TreeNode m={m} id={n.right} depth={depth + 1} /></div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ModelTab() {
-  const m = getModel();
-  const imp = Object.entries(m.feature_importance).sort((a, b) => b[1] - a[1]);
-  return (
-    <div>
-      <div className="kpis">
-        <div className="kpi"><div className="kpi-label">Algorithm</div><div className="kpi-value sm">CART decision tree</div><div className="kpi-sub">Gini impurity · depth {m.max_depth}</div></div>
-        <div className="kpi kpi-ok"><div className="kpi-label">Test accuracy</div><div className="kpi-value">{(m.metrics.accuracy * 100).toFixed(1)}%</div><div className="kpi-sub">{m.metrics.test_rows} held-out farmers</div></div>
-        <div className="kpi kpi-brand"><div className="kpi-label">ROC-AUC</div><div className="kpi-value">{m.metrics.roc_auc.toFixed(3)}</div><div className="kpi-sub">ranking quality</div></div>
-        <div className="kpi"><div className="kpi-label">Risk bands</div><div className="kpi-value sm">Low &lt;{m.bands.Medium} · High ≥{m.bands.High}</div><div className="kpi-sub">score = % defaulters in leaf</div></div>
-      </div>
-      <div className="grid-2">
-        <div className="panel">
-          <h4>Feature importance</h4>
-          {imp.map(([k, w]) => (
-            <div key={k} className="imp"><span>{m.features.find((f) => f.key === k).label}</span><Bar value={w * 100} /><b>{(w * 100).toFixed(1)}%</b></div>
-          ))}
-        </div>
-        <div className="panel">
-          <h4>How a score is produced</h4>
-          <ol className="steps-explain">
-            <li>Farmer’s rows are read from <span className="mono">land_holding</span>, <span className="mono">livestock_holding</span>, <span className="mono">existing_loan</span> and <span className="mono">farmer</span>.</li>
-            <li>11 features are computed, e.g. collateral cover = (owned acres × ₹{m.land_value_per_acre.toLocaleString('en-IN')} + livestock value) ÷ loan.</li>
-            <li>Starting at the root, each node asks one yes/no question and the farmer moves left or right.</li>
-            <li>At the leaf, the share of training farmers who defaulted becomes the 0–100 risk score.</li>
-            <li>The path is saved in <span className="mono">risk_assessment.decision_path</span> so bank and government can see <i>why</i>.</li>
-          </ol>
-        </div>
-      </div>
-      <div className="panel">
-        <h4>The trained tree <span className="muted small">(click a question to expand)</span></h4>
-        <div className="tree"><TreeNode m={m} id={0} /></div>
-      </div>
-    </div>
-  );
-}
-
 export default function DataView() {
   const [tab, setTab] = useState('normal');
   function download() {
@@ -262,8 +199,8 @@ export default function DataView() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Under the hood</div>
-          <h1>Database & Risk Model</h1>
-          <p className="muted">A normalised relational database (17 tables, 2 views) running as real SQLite in your browser, plus the decision tree that scores every application.</p>
+          <h1>Database</h1>
+          <p className="muted">A normalised relational database (17 tables, 2 views) running as real SQLite in your browser, The risk model that scores each application has its own page: <a href="#/model">Risk Model</a>.</p>
         </div>
         <div className="row-gap">
           <button className="btn ghost sm" onClick={download}>⬇ Download .sqlite</button>
@@ -272,13 +209,12 @@ export default function DataView() {
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[
         { key: 'normal', label: '1NF → 2NF walkthrough' }, { key: 'schema', label: 'Tables & keys' },
-        { key: 'sql', label: 'SQL console' }, { key: 'model', label: 'Decision tree' },
+        { key: 'sql', label: 'SQL console' },
       ]} />
       <Section>
         {tab === 'normal' && <NormalTab />}
         {tab === 'schema' && <SchemaTab />}
         {tab === 'sql' && <ConsoleTab />}
-        {tab === 'model' && <ModelTab />}
       </Section>
     </div>
   );

@@ -1,8 +1,7 @@
-// Decision-tree risk model. The tree is trained offline in Python
-// (scikit-learn, ml/generate_and_train.py) and exported to model.json.
-// Scoring = walk from the root, at each node compare one feature with the
-// learned threshold, go left (<=) or right (>), until a leaf. The leaf's
-// share of defaulters in training data becomes the 0-100 risk score.
+// Random Forest risk model (v2). 100 trees are trained offline in Python
+// (scikit-learn, ml/generate_and_train_rf.py) and exported to model.json in a
+// compact columnar form: per tree f=feature (-1 = leaf), t=threshold, l/r=children,
+// p=share of defaulters at that node. Scoring runs fully in the browser.
 import { one } from './db.js';
 import { inr } from './util.js';
 
@@ -55,27 +54,83 @@ export function fmtFeature(v, unit) {
   }
 }
 
+// Score = average over all trees of the default-share in the leaf the farmer lands in
+// (identical to scikit-learn predict_proba). The score is also split into reasons:
+// each time a tree asks about a feature, the change in default-share from parent to
+// child is credited to that feature. base + sum(reasons) == score, so reasons add up.
 export function predict(features) {
-  const { nodes, features: feats, bands } = MODEL;
-  let i = 0;
-  const path = [];
-  while (nodes[i].feature !== -1) {
-    const n = nodes[i];
-    const fd = feats[n.feature];
-    const v = features[fd.key];
-    const left = v <= n.threshold;
-    path.push({
-      feature: fd.key, label: fd.label, value: Math.round(v * 10000) / 10000,
-      op: left ? '<=' : '>', threshold: n.threshold,
-      text: `${fd.label} ${left ? '≤' : '>'} ${fmtFeature(n.threshold, fd.unit)} (applicant: ${fmtFeature(v, fd.unit)})`,
-    });
-    i = left ? n.left : n.right;
+  const { trees, features: feats, bands } = MODEL;
+  const x = feats.map((fd) => features[fd.key]);
+  const contrib = new Array(feats.length).fill(0);
+  let total = 0, base = 0;
+  for (const t of trees) {
+    let i = 0;
+    base += t.p[0];
+    while (t.f[i] !== -1) {
+      const k = t.f[i];
+      const j = x[k] <= t.t[i] ? t.l[i] : t.r[i];
+      contrib[k] += t.p[j] - t.p[i];
+      i = j;
+    }
+    total += t.p[i];
   }
-  const score = Math.round(nodes[i].p_default * 100);
+  const n = trees.length;
+  const prob = total / n;
+  const score = Math.round(prob * 100);
   const band = score >= bands.High ? 'High' : score >= bands.Medium ? 'Medium' : 'Low';
-  return { score, band, path, leaf: i, samples: nodes[i].samples };
+  const drivers = feats
+    .map((fd, k) => ({ feature: fd.key, label: fd.label, value: Math.round(x[k] * 10000) / 10000,
+      contrib: Math.round((contrib[k] / n) * 1000) / 10 }))
+    .sort((a, b) => Math.abs(b.contrib) - Math.abs(a.contrib));
+  const explain = { kind: 'rf', base: Math.round((base / n) * 1000) / 10, drivers: drivers.slice(0, 6) };
+  return { score, band, prob, explain, allDrivers: drivers };
+}
+
+// Plain-language sentence for one reason, used on bank / govt / farmer screens.
+export function driverText(d) {
+  const up = d.contrib > 0;
+  const unit = unitOf(d.feature);
+  return `${d.label} is ${fmtFeature(d.value, unit)}, ${up ? 'raising' : 'lowering'} risk by ${Math.abs(d.contrib).toFixed(1)} pts`;
 }
 
 export function unitOf(key) {
   return MODEL.features.find((f) => f.key === key)?.unit;
+}
+
+// v1 single decision tree (kept in model.json for side-by-side comparison only).
+export function predictV1(features) {
+  const t = MODEL.dt_tree;
+  if (!t) return null;
+  const x = MODEL.features.map((fd) => features[fd.key]);
+  let i = 0;
+  const path = [];
+  while (t.f[i] !== -1) {
+    const fd = MODEL.features[t.f[i]];
+    const left = x[t.f[i]] <= t.t[i];
+    path.push({ label: fd.label, unit: fd.unit, threshold: t.t[i], left, value: x[t.f[i]] });
+    i = left ? t.l[i] : t.r[i];
+  }
+  return { score: Math.round(t.p[i] * 100), path };
+}
+
+export const bandOf = (score) => (score >= MODEL.bands.High ? 'High' : score >= MODEL.bands.Medium ? 'Medium' : 'Low');
+
+// Same feature engineering as computeFeatures(), but from raw form values (what-if simulator).
+export function featuresFromInputs(v) {
+  const total = Math.max(v.total_land, 0.01);
+  const owned = Math.min(v.owned_land, total);
+  const inc = Math.max(v.income, 1);
+  return {
+    total_land_acres: total,
+    owned_land_acres: owned,
+    irrigated_share: v.irrigated_pct / 100,
+    livestock_value: v.livestock_value,
+    annual_income: v.income,
+    existing_outstanding: v.outstanding,
+    max_overdue_months: v.overdue_months,
+    loan_to_income: v.loan / inc,
+    debt_to_income: v.outstanding / inc,
+    collateral_cover: (owned * MODEL.land_value_per_acre + v.livestock_value) / Math.max(v.loan, 1),
+    family_size: v.family_size,
+  };
 }

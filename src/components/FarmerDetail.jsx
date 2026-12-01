@@ -3,7 +3,7 @@ import Avatar from './Avatar.jsx';
 import { RiskBadge, StatusPill, Tone } from './ui.jsx';
 import { applicationDetail, recordDecision, sendNotice } from '../queries.js';
 import { inr, fmtDate, age, deadlineInfo, daysBetween, useDbVersion } from '../util.js';
-import { fmtFeature, unitOf } from '../model.js';
+import Reasons from './Reasons.jsx';
 import { one } from '../db.js';
 
 function RiskMeter({ score }) {
@@ -15,20 +15,6 @@ function RiskMeter({ score }) {
       <div className="meter-pin" style={{ left: `${score}%` }}><span>{score}</span></div>
       <div className="meter-scale"><span>0 · Low</span><span>30</span><span>55</span><span>High · 100</span></div>
     </div>
-  );
-}
-
-function DecisionPath({ path, score, band }) {
-  return (
-    <ol className="dpath">
-      {path.map((s, i) => (
-        <li key={i}>
-          <span className="dpath-q">{s.label} {s.op === '<=' ? '≤' : '>'} {fmtFeature(s.threshold, unitOf(s.feature))}?</span>
-          <span className="dpath-a">applicant: <b>{fmtFeature(s.value, unitOf(s.feature))}</b> → {s.op === '<=' ? 'Yes' : 'No'}</span>
-        </li>
-      ))}
-      <li className="dpath-leaf">Leaf reached → <b>{score}/100 · {band} risk</b></li>
-    </ol>
   );
 }
 
@@ -121,7 +107,7 @@ export default function FarmerDetail({ appId, mode = 'govt', onDecided }) {
   const v = useDbVersion();
   const d = useMemo(() => applicationDetail(appId), [appId, v]);
   if (!d) return null;
-  const { app, farmer: f, land, livestock, loans, crops, notices, path } = d;
+  const { app, farmer: f, land, livestock, loans, crops, notices, explain } = d;
   const dl = deadlineInfo(app);
   const lvTotal = livestock.reduce((s, x) => s + x.value, 0);
   const govt = mode === 'govt';
@@ -165,12 +151,12 @@ export default function FarmerDetail({ appId, mode = 'govt', onDecided }) {
 
         <div className="panel">
           <div className="row-between">
-            <h4>Decision-tree risk score</h4>
+            <h4>Risk score <span className="muted small">· Random Forest, 100 trees</span></h4>
             <RiskBadge score={app.risk_score} band={app.risk_band} big />
           </div>
           <RiskMeter score={app.risk_score} />
-          <div className="small muted" style={{ margin: '10px 0 4px' }}>Why this score: the path the tree followed</div>
-          <DecisionPath path={path} score={app.risk_score} band={app.risk_band} />
+          <div className="small muted" style={{ margin: '12px 0 4px' }}>Why this score: what pushed it up or down</div>
+          <Reasons explain={explain} score={app.risk_score} />
         </div>
       </div>
 

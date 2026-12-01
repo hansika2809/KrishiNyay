@@ -5,16 +5,20 @@ import GovtView from './views/GovtView.jsx';
 import BankView from './views/BankView.jsx';
 import FarmerView from './views/FarmerView.jsx';
 import DataView from './views/DataView.jsx';
+import OverviewView from './views/OverviewView.jsx';
+import ModelView from './views/ModelView.jsx';
 
 const ROLES = [
+  { key: 'overview', label: 'Overview', icon: '✦', sub: 'Problem · result' },
   { key: 'farmer', label: 'Farmer', icon: '🌾', sub: 'Apply & track' },
   { key: 'bank', label: 'Bank Officer', icon: '🏦', sub: 'Review queue' },
   { key: 'govt', label: 'Government (UP)', icon: '🏛️', sub: 'Monitor banks' },
-  { key: 'data', label: 'Data & Model', icon: '🗄️', sub: 'Schema · SQL · tree' },
+  { key: 'model', label: 'Risk Model', icon: '📈', sub: 'Tree → Forest' },
+  { key: 'data', label: 'Database', icon: '🗄️', sub: 'Schema · SQL' },
 ];
 
 function useHashRole() {
-  const read = () => (ROLES.some((r) => r.key === window.location.hash.slice(2)) ? window.location.hash.slice(2) : 'govt');
+  const read = () => (ROLES.some((r) => r.key === window.location.hash.slice(2)) ? window.location.hash.slice(2) : 'overview');
   const [role, setRole] = useState(read);
   useEffect(() => {
     const h = () => setRole(read());
@@ -55,14 +59,16 @@ export default function App() {
       </header>
       <main className="main">
         {error && <div className="callout bad">Could not start the database: {error}</div>}
-        {!ready && !error && <div className="loading"><div className="spinner" />Loading database &amp; risk model…</div>}
+        {!ready && !error && <div className="loading"><div className="spinner" />Loading database &amp; Random Forest model…</div>}
+        {ready && role === 'overview' && <OverviewView />}
+        {ready && role === 'model' && <ModelView />}
         {ready && role === 'govt' && <GovtView />}
         {ready && role === 'bank' && <BankView />}
         {ready && role === 'farmer' && <FarmerView />}
         {ready && role === 'data' && <DataView />}
       </main>
       <footer className="foot">
-        KrishiNyay · DBMS course project · All farmer, officer and bank-decision records are synthetic demonstration data.
+        KrishiNyay · risk model v2 (Random Forest) · All farmer, officer and bank-decision records are synthetic demonstration data.
       </footer>
     </div>
   );
